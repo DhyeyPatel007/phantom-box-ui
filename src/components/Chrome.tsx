@@ -1,15 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ShaderEffect, ShaderFill, type Shader } from "@figma/expressive-components";
+import { ShaderFill, type Shader } from "@figma/expressive-components";
 import {
   setup as setupLiquid,
   render as renderLiquid,
   manifest as manifestLiquid,
 } from "../lib/custom-effects/CodeComponentId_c421a4d62d3ef0ba266d0523fef883b785f6ebbc_3160";
-import {
-  setup as setupChrome,
-  render as renderChrome,
-  manifest as manifestChrome,
-} from "../lib/custom-effects/CodeComponentId_ae26e86a8b9a3945cbfc8e3b6b43b7e3446e1fbc_598";
 
 const LIQUID_PARAMS = {
   bands: 2.4000000953674316,
@@ -112,52 +107,7 @@ export function LiquidSurface({ className = "" }: { className?: string }) {
   return <ShaderFill className={`liquid-surface ${className}`} shader={LIQUID_SHADER} />;
 }
 
-const CHROME_BASE = {
-  evolution: 0,
-  chromeGradient: {
-    stops: [
-      { position: 0.18000000715255737, color: { r: 1, g: 1, b: 1, a: 1 } },
-      {
-        position: 0.4300000071525574,
-        color: { r: 0.27799999713897705, g: 0.3019999861717224, b: 0.32899999618530273, a: 1 },
-      },
-      { position: 0.4300000071525574, color: { r: 1, g: 1, b: 1, a: 1 } },
-      { position: 0.550000011920929, color: { r: 1, g: 1, b: 1, a: 1 } },
-      {
-        position: 0.550000011920929,
-        color: { r: 0.24699999392032623, g: 0.24699999392032623, b: 0.25099998712539673, a: 1 },
-      },
-      {
-        position: 0.699999988079071,
-        color: { r: 0.24699999392032623, g: 0.24699999392032623, b: 0.25099998712539673, a: 1 },
-      },
-      { position: 0.699999988079071, color: { r: 1, g: 1, b: 1, a: 1 } },
-    ],
-  },
-  blurStrength: 4,
-  phase: 0,
-  gradientOffset: 0,
-  noiseScale: 50,
-  chromaSepR: 9,
-  heightIntensity: 71,
-  roughness: 0,
-  noiseAngle: 30,
-  stretch: 200,
-  gradientRepeats: 2,
-};
 
-// Keyframed end values from the Figma timeline (2.42s, eased).
-const CHROME_END = {
-  gradientRepeats: 3,
-  heightIntensity: 107,
-  blurStrength: 2,
-  gradientOffset: 75,
-  chromaSepR: 58,
-  phase: 44,
-  noiseScale: 43,
-};
-
-const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 /**
  * Chrome-ring Send control (Figma 7:2769). Click (or Enter) to slide the knob across
@@ -176,39 +126,8 @@ export function SendButton({
   scale?: number;
   className?: string;
 }) {
-  const shader = useMemo(
-    () =>
-      ({
-        setup: setupChrome,
-        render: renderChrome,
-        params: { ...CHROME_BASE },
-        manifest: manifestChrome,
-      }) as unknown as Shader,
-    [],
-  );
-  const shaders = useMemo(() => [shader], [shader]);
-  const [hot, setHot] = useState(false);
+  const [, setHot] = useState(false);
   const [sending, setSending] = useState(false);
-  const progress = useRef(0);
-
-  useEffect(() => {
-    const target = hot || sending ? 1 : 0;
-    let frame = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      const dir = target > progress.current ? 1 : -1;
-      progress.current = Math.min(1, Math.max(0, progress.current + (dir * (now - last)) / 2423));
-      last = now;
-      const t = ease(progress.current);
-      const p = (shader as unknown as { params: Record<string, number> }).params;
-      for (const key of Object.keys(CHROME_END) as (keyof typeof CHROME_END)[])
-        p[key] =
-          (CHROME_BASE[key] as number) + (CHROME_END[key] - (CHROME_BASE[key] as number)) * t;
-      if (progress.current !== target) frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [hot, sending, shader]);
 
   const fire = () => {
     if (disabled || sending) return;
@@ -237,9 +156,9 @@ export function SendButton({
           <span className="send-label">{label}</span>
         </span>
         <span className="send-knob">
-          <ShaderEffect className="send-ring" shaders={shaders}>
+          <span className="send-ring">
             <span className="send-ring-base" />
-          </ShaderEffect>
+          </span>
           <span className="send-core">
             <img alt="" src="/assets/1e598.svg" />
           </span>
