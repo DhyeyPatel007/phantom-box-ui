@@ -1,0 +1,10 @@
+{
+  "description": "A local-first protocol reverse-engineering workbench for AI and security teams to probe binary traffic, reconstruct Python clients, and verify behavioral equivalence.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

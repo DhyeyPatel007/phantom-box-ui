@@ -1,0 +1,274 @@
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { TOTAL_CASES, type Mission } from "../lib/mission";
+import { CharacterPod } from "../components/CharacterPod";
+import { LiquidButton, LiquidSurface } from "../components/Chrome";
+import { Scramble } from "../components/fx";
+import { CopyChip, Icon, Panel, PanelHead, Tag } from "../components/ui";
+import { ScreenHead } from "./Briefing";
+
+export const BASELINE_PASS = 6140;
+
+function Matrix({ m }: { m: Mission }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; i: number } | null>(null);
+  const failSet = useRef(new Set<number>());
+  failSet.current = new Set(m.results.map((r) => r.id - 1));
+
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    const size = c.clientWidth;
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    c.width = size * dpr;
+    c.height = size * dpr;
+    const ctx = c.getContext("2d")!;
+    ctx.scale(dpr, dpr);
+    const cell = size / 100;
+    ctx.clearRect(0, 0, size, size);
+    for (let i = 0; i < TOTAL_CASES; i++) {
+      const x = (i % 100) * cell;
+      const y = Math.floor(i / 100) * cell;
+      const done = i < m.progress;
+      ctx.fillStyle = !done
+        ? i >= 8000
+          ? "#1d1d22"
+          : "#17171b"
+        : failSet.current.has(i)
+          ? "#FF5C7A"
+          : i >= 8000
+            ? "#9BE15D"
+            : "#C6F97F";
+      ctx.fillRect(x + 0.6, y + 0.6, cell - 1.2, cell - 1.2);
+    }
+    // Divider between uniform (8,000) and boundary/trigger (2,000) cases.
+    ctx.fillStyle = "rgba(255,255,255,.55)";
+    ctx.fillRect(0, 80 * cell - 0.5, size, 1);
+    if (tip) {
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect((tip.i % 100) * cell, Math.floor(tip.i / 100) * cell, cell, cell);
+    }
+  }, [m.progress, m.results, tip]);
+
+  const locate = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const col = Math.floor(((e.clientX - r.left) / r.width) * 100);
+    const row = Math.floor(((e.clientY - r.top) / r.height) * 100);
+    if (col < 0 || row < 0 || col > 99 || row > 99) return null;
+    return { x: e.clientX - r.left, y: e.clientY - r.top, i: row * 100 + col };
+  };
+  const status = (i: number) =>
+    i >= m.progress ? "pending" : failSet.current.has(i) ? "✕ mismatch" : "✓ match";
+
+  return (
+    <div className="matrix-wrap">
+      <canvas
+        ref={ref}
+        className="matrix"
+        role="img"
+        aria-label={`Held-out outcome matrix: ${m.progress.toLocaleString()} of 10,000 evaluated, ${m.results.length} mismatches`}
+        onPointerMove={(e) => setTip(locate(e))}
+        onPointerLeave={() => setTip(null)}
+        onClick={(e) => {
+          const t = locate(e);
+          if (!t) return;
+          if (t.i >= m.progress) m.notify("That session has not been evaluated yet.");
+          else m.setSelectedCase(t.i + 1);
+        }}
+      />
+      {tip && (
+        <span className="matrix-tip" style={{ left: tip.x, top: tip.y } as CSSProperties}>
+          Case #{(tip.i + 1).toLocaleString()} · {tip.i >= 8000 ? "boundary" : "uniform"} ·{" "}
+          {status(tip.i)}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function Freeze({ m }: { m: Mission }) {
+  const copy = (v: string) =>
+    navigator.clipboard?.writeText(v).then(
+      () => m.notify("Hash copied."),
+      () => m.notify("Clipboard unavailable — select the hash manually."),
+    );
+  const checks = [
+    [
+      "0 unexplained probes",
+      `${m.probes.length} of ${m.probes.length} exchanges reproduced by H2 v3`,
+    ],
+    ["All hypotheses consistent", "H1 and H3 refuted with linked evidence (#034, #036)"],
+    ["100% replay match", "replica.py reproduces every logged RX byte-for-byte"],
+  ];
+  const pass = m.progress - m.results.length;
+  return (
+    <div className="screen">
+      <ScreenHead
+        step="Step 04 · Freeze"
+        title="No moving"
+        accent="the goalposts."
+        sub="The reconstruction is committed before a single test exists. Test inputs are derived from that commitment."
+      />
+      <div className="grid-45">
+        <div className="stack">
+          <Panel className="gate" label="Adversarial gate">
+            <PanelHead
+              index="01"
+              title="Nova’s adversarial gate"
+              aside={<Tag tone="violet">3-point audit</Tag>}
+            />
+            <div className="gate-body">
+              {!m.skeptic && (
+                <div className="gate-pod">
+                  <CharacterPod
+                    id="nova"
+                    mood={m.moods.nova}
+                    scale={0.36}
+                    title={m.frozen ? "Sealed." : "Show me."}
+                    subtitle={m.frozen ? "Nothing changes now." : "Three checks. No exceptions."}
+                    chips={["Audit chain", "Replay probes", "Seal model"]}
+                  />
+                </div>
+              )}
+              <ol className="checks">
+                {checks.map(([t, d], i) => (
+                  <li key={t} style={{ "--i": i } as CSSProperties}>
+                    <svg viewBox="0 0 24 24" className="check-draw" aria-hidden="true">
+                      <circle cx="12" cy="12" r="10" />
+                      <path d="m7.5 12.5 3 3 6-6.5" />
+                    </svg>
+                    <div>
+                      <strong>{t}</strong>
+                      <span>{d}</span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+            <div className="seal-row" data-frozen={m.frozen || undefined}>
+              <div className="seal">
+                <LiquidSurface />
+                <span className="seal-core">
+                  <Icon name={m.frozen ? "lock" : "spark"} size={22} />
+                </span>
+              </div>
+              <div>
+                <span className="overline">{m.frozen ? "Model frozen" : "Ready to freeze"}</span>
+                <h3>{m.frozen ? "replica.py is immutable." : "One commitment. No edits after."}</h3>
+                {!m.frozen && (
+                  <LiquidButton size={14} onClick={m.freeze} icon={<Icon name="lock" size={14} />}>
+                    Freeze replica.py
+                  </LiquidButton>
+                )}
+              </div>
+            </div>
+            <div className="hash-list">
+              <CopyChip label="Target SHA-256" value={m.targetHash} onCopy={copy} />
+              <CopyChip label="Replica SHA-256" value={m.hashes.replica} onCopy={copy} />
+              <CopyChip label="Spec SHA-256" value={m.hashes.spec} onCopy={copy} />
+            </div>
+          </Panel>
+          <Panel className="seed-card" label="Post-commit test seed">
+            <span className="overline">Post-commit test seed</span>
+            <code className="seed-formula">SHA256( replica ‖ target ‖ ts )</code>
+            {m.hashes.test ? (
+              <>
+                <Scramble text={m.hashes.test} className="seed-hash" />
+                <span className="muted">ts = {m.hashes.ts}</span>
+              </>
+            ) : (
+              <p className="muted">Derived only after the freeze. No held-out input exists yet.</p>
+            )}
+          </Panel>
+        </div>
+
+        <Panel className="eval" label="Held-out evaluation">
+          <PanelHead
+            index="02"
+            title="The unseen test"
+            aside={<Tag tone="cyan">10,000 sessions</Tag>}
+          />
+          <div className="eval-body">
+            <div className="eval-legend">
+              <span>
+                <i className="lg-pass" /> match
+              </span>
+              <span>
+                <i className="lg-fail" /> mismatch
+              </span>
+              <span>
+                <i className="lg-pend" /> pending
+              </span>
+              <span className="muted">rows 1–80 uniform · 81–100 boundary/trigger</span>
+            </div>
+            <Matrix m={m} />
+            <div className="eval-numbers">
+              <div>
+                <span className="overline">PHANTOM-BOX</span>
+                <strong className="tabular">
+                  {m.progress ? `${pass.toLocaleString()} / ${m.progress.toLocaleString()}` : "—"}
+                </strong>
+              </div>
+              <div>
+                <span className="overline">Mismatches kept</span>
+                <strong className="tabular red">{m.progress ? m.results.length : "—"}</strong>
+              </div>
+              <div>
+                <span className="overline">Evaluated</span>
+                <strong className="tabular">{m.progress.toLocaleString()} / 10,000</strong>
+              </div>
+            </div>
+            <div className="eval-bars">
+              <div className="eval-bar">
+                <span>PHANTOM-BOX</span>
+                <span className="eval-track">
+                  <i style={{ width: `${(pass / TOTAL_CASES) * 100}%` }} />
+                </span>
+                <code>{m.progress ? pass.toLocaleString() : "—"}</code>
+              </div>
+              {m.baseline && (
+                <div className="eval-bar eval-bar-base">
+                  <span>Vanilla Gemini*</span>
+                  <span className="eval-track">
+                    <i style={{ width: m.done ? `${(BASELINE_PASS / TOTAL_CASES) * 100}%` : 0 }} />
+                  </span>
+                  <code>{m.done ? BASELINE_PASS.toLocaleString() : "—"}</code>
+                </div>
+              )}
+              {m.baseline && (
+                <p className="footnote">
+                  * Recorded baseline from Session 004, shown for comparison — not re-run live here.
+                </p>
+              )}
+            </div>
+            <div className="eval-progress">
+              <i style={{ width: `${(m.progress / TOTAL_CASES) * 100}%` }} />
+            </div>
+            {m.done ? (
+              <LiquidButton
+                size={15}
+                onClick={() => m.setPhase(4)}
+                icon={<Icon name="arrow" size={15} />}
+              >
+                Read the verdict
+              </LiquidButton>
+            ) : (
+              <LiquidButton
+                size={15}
+                onClick={m.evaluate}
+                disabled={!m.frozen || m.evaluating}
+                icon={<Icon name="bolt" size={15} />}
+              >
+                {m.evaluating
+                  ? "Evaluating locally…"
+                  : m.frozen
+                    ? "Run 10,000 unseen sessions"
+                    : "Freeze first, test second"}
+              </LiquidButton>
+            )}
+          </div>
+        </Panel>
+      </div>
+    </div>
+  );
+}
