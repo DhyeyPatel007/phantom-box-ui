@@ -150,14 +150,14 @@
 .dock-shell {
   --s: 0.52;
   position: relative;
-  width: calc(660px * var(--s));
+  width: calc(810px * var(--s));
   height: calc(118px * var(--s));
 }
 .dock {
   position: absolute;
   left: 0;
   bottom: 0;
-  width: 660px;
+  width: 810px;
   height: 118px;
   transform: scale(var(--s));
   transform-origin: bottom left;
@@ -169,7 +169,7 @@
   position: absolute;
   left: 0;
   bottom: 0;
-  width: 660px;
+  width: 810px;
   height: 118px;
   border-radius: 32px;
   transition:
@@ -222,7 +222,7 @@
 }
 .dock-glow {
   position: absolute;
-  left: -187px;
+  left: -112px;
   bottom: -166px;
   width: 1034px;
   height: 894px;
@@ -237,7 +237,7 @@
   position: absolute;
   left: 0;
   bottom: 118px;
-  width: 660px;
+  width: 810px;
   height: 314px;
   pointer-events: none;
 }
@@ -247,7 +247,7 @@
 .dock-row {
   position: absolute;
   left: 16px;
-  width: 628px;
+  width: 778px;
   height: 70.125px;
   padding: 0;
   border: 0;
@@ -281,7 +281,7 @@
   background-color: rgba(255, 255, 255, 0.07);
   background-repeat: no-repeat;
   background-size: 1034px 584px;
-  background-position: -187px -405.2px;
+  background-position: -112px -405.2px;
   box-shadow:
     inset 0 20px 24px -16px rgba(255, 255, 255, 0.6),
     inset 0 4px 4px 0 rgba(255, 255, 255, 0.2);
@@ -367,7 +367,7 @@
   position: absolute;
   left: 20px;
   bottom: 118px;
-  width: 620px;
+  width: 770px;
   height: 1.5px;
   background: rgba(255, 255, 255, 0.08);
   opacity: 0;
@@ -386,7 +386,7 @@
 }
 .dock-hover-pill {
   left: 16px;
-  width: 201.333px;
+  width: 178px;
   background: rgba(255, 255, 255, 0.1);
   opacity: 0;
   transition:
