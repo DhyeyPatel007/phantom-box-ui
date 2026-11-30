@@ -523,8 +523,11 @@
   cursor: pointer;
 }
 .send-btn:disabled {
-  opacity: 0.38;
+  opacity: 0.6;
   cursor: not-allowed;
+}
+.send-ring canvas {
+  display: none;
 }
 .send-btn:focus-visible {
   outline: 2px solid var(--lime);

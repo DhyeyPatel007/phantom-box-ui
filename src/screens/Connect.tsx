@@ -309,7 +309,7 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
               ))}
             </div>
           </Reveal>
-          <Reveal className="stat" delay={90}>
+          <Reveal className="stat stat-eq" delay={90}>
             <span className="stat-k">Equivalence</span>
             <span className="stat-v">
               <CountUp value={99.82} decimals={2} suffix="%" />

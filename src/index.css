@@ -310,6 +310,7 @@
 }
 .model-chip {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 8px;
   height: 36px;
@@ -333,6 +334,9 @@
   border-radius: 50%;
   background: #34d399;
   box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18);
+}
+.model-chip-text {
+  white-space: nowrap;
 }
 .chip-mono {
   display: inline-flex;
@@ -962,8 +966,11 @@
 }
 .hero-title {
   display: grid;
-  font: 600 clamp(48px, 7.4vw, 124px) / 0.9 var(--f-ui);
+  font: 600 clamp(44px, 6.3vw, 110px) / 0.9 var(--f-ui);
   letter-spacing: -0.065em;
+}
+.hero-line {
+  white-space: nowrap;
 }
 .hero-line-2 {
   display: block;
@@ -1239,6 +1246,9 @@
     background: var(--red);
     box-shadow: 0 0 10px rgba(255, 92, 122, 0.6);
   }
+}
+.stat-eq .stat-v {
+  font-size: clamp(40px, 4.4vw, 72px);
 }
 .stat-ring {
   position: absolute;

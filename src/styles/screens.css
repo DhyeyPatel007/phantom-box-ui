@@ -57,6 +57,7 @@
   grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr);
   gap: 18px;
   align-items: start;
+  padding-bottom: 84px;
 }
 .trust-line {
   display: flex;
@@ -230,23 +231,23 @@
   height: 170px;
   color: var(--lime);
 }
-.genesis-ring svg {
+.genesis-ring svg:not(.icon) {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   animation: spin 30s linear infinite;
 }
 .genesis-ring circle {
   fill: none;
-  stroke: rgba(198, 249, 127, 0.25);
-  stroke-dasharray: 3 9;
+  stroke: rgba(110, 163, 28, 0.55);
+  stroke-width: 1.5;
 }
 .genesis-ring circle:nth-child(2) {
-  stroke: rgba(255, 255, 255, 0.12);
-  stroke-dasharray: 40 10;
+  stroke: rgba(20, 20, 20, 0.16);
 }
 .genesis-ring circle:nth-child(3) {
-  stroke: rgba(142, 134, 255, 0.4);
-  stroke-dasharray: none;
+  stroke: rgba(124, 108, 255, 0.55);
 }
 .genesis-body h3 {
   font: 600 24px var(--f-ui);
@@ -1603,7 +1604,7 @@
   width: 64px;
   height: 64px;
   border-radius: 50%;
-  border: 4px solid rgba(0, 0, 0, 0.7);
+  border: 4px solid rgba(238, 238, 232, 0.92);
   transition: transform 1.1s var(--spring);
 }
 .vault-door[data-open] .vault-wheel {
@@ -1617,7 +1618,7 @@
   height: 5px;
   margin: -2.5px 0 0 -38px;
   border-radius: 3px;
-  background: rgba(0, 0, 0, 0.7);
+  background: rgba(238, 238, 232, 0.92);
 }
 .vault-wheel i:nth-child(2) {
   transform: rotate(60deg);
