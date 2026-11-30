@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
-type ProviderKey = "gemini" | "claude" | "openai";
+type ProviderKey = "gemini" | "claude" | "openai" | "open";
 
 const glow = (stops: string, ry = 89.4, h = 894) =>
   `url("data:image/svg+xml;utf8,<svg viewBox='0 0 1034 ${h}' xmlns='http://www.w3.org/2000/svg' preserveAspectRatio='none'><rect x='0' y='0' height='100%' width='100%' fill='url(%23grad)' opacity='0.30000001192092896'/><defs><radialGradient id='grad' gradientUnits='userSpaceOnUse' cx='0' cy='0' r='10' gradientTransform='matrix(4.77e-13 ${ry} -103.4 5.4742e-15 517 0)'>${stops}</radialGradient></defs></svg>")`;
@@ -12,6 +12,8 @@ const STOPS: Record<ProviderKey, string> = {
     "<stop stop-color='rgba(95,32,29,0)' offset='0.61538'/><stop stop-color='rgba(196,71,60,0.44)' offset='0.76923'/><stop stop-color='rgba(204,90,52,0.7)' offset='0.83823'/><stop stop-color='rgba(217,119,87,1)' offset='0.91976'/><stop stop-color='rgba(217,119,87,1)' offset='1'/>",
   openai:
     "<stop stop-color='rgba(50,112,96,0)' offset='0.61538'/><stop stop-color='rgba(64,174,145,0.44)' offset='0.76923'/><stop stop-color='rgba(55,180,148,0.7)' offset='0.83823'/><stop stop-color='rgba(81,205,173,1)' offset='0.91976'/><stop stop-color='rgba(91,215,183,1)' offset='1'/>",
+  open:
+    "<stop stop-color='rgba(59,10,10,0)' offset='0.61538'/><stop stop-color='rgba(190,30,30,0.44)' offset='0.76923'/><stop stop-color='rgba(224,49,49,0.7)' offset='0.83823'/><stop stop-color='rgba(255,77,77,1)' offset='0.91976'/><stop stop-color='rgba(255,77,77,1)' offset='1'/>",
 };
 
 export type ModelOption = { id: string; tag: string; meta: string };
@@ -39,14 +41,14 @@ const PROVIDERS: {
     rgb: "0,182,255",
     border: "rgba(0,182,255,0.2)",
     left: 16,
-    width: 201.333,
-    iconLeft: 34.17,
-    textLeft: 79.17,
+    width: 150,
+    iconLeft: 12,
+    textLeft: 56,
     models: [
-      { id: "gemini-2.5-flash", tag: "Suggested", meta: "380 ms" },
-      { id: "gemini-2.5-pro", tag: "Reasoning", meta: "1.1 s" },
-      { id: "gemini-2.0-flash", tag: "Fast", meta: "290 ms" },
-      { id: "gemini-2.5-flash-lite", tag: "Lite", meta: "210 ms" },
+      { id: "gemini-4-neon", tag: "Reasoning", meta: "980 ms" },
+      { id: "gemini-4-hydrogen", tag: "Frontier", meta: "1.4 s" },
+      { id: "gemini-4-carbon", tag: "Fast", meta: "230 ms" },
+      { id: "gemini-2.5-flash", tag: "Stable", meta: "610 ms" },
     ],
   },
   {
@@ -57,13 +59,13 @@ const PROVIDERS: {
     row: "/assets/dock/70c39.svg",
     rgb: "217,119,87",
     border: "rgba(254,210,195,0.2)",
-    left: 223.33,
-    width: 207.333,
-    iconLeft: 32.17,
-    textLeft: 81.17,
+    left: 175.33,
+    width: 150,
+    iconLeft: 12,
+    textLeft: 56,
     models: [
-      { id: "claude-sonnet-4.5", tag: "Agentic", meta: "520 ms" },
-      { id: "claude-opus-4.1", tag: "Deep", meta: "1.4 s" },
+      { id: "claude-sonnet-4.5", tag: "Reasoning", meta: "520 ms" },
+      { id: "claude-opus-4.1", tag: "Frontier", meta: "1.4 s" },
       { id: "claude-haiku-4.5", tag: "Fast", meta: "240 ms" },
       { id: "claude-sonnet-4", tag: "Stable", meta: "610 ms" },
     ],
@@ -76,15 +78,34 @@ const PROVIDERS: {
     row: "/assets/dock/695c1.svg",
     rgb: "116,170,156",
     border: "rgba(116,170,156,0.2)",
-    left: 436.67,
-    width: 207.333,
-    iconLeft: 19.67,
-    textLeft: 68.67,
+    left: 334.67,
+    width: 150,
+    iconLeft: 6,
+    textLeft: 50,
     models: [
-      { id: "gpt-5", tag: "Reasoning", meta: "900 ms" },
+      { id: "gpt-5", tag: "Frontier", meta: "900 ms" },
       { id: "gpt-5-mini", tag: "Fast", meta: "330 ms" },
-      { id: "gpt-4.1", tag: "Long ctx", meta: "640 ms" },
-      { id: "o4-mini", tag: "Math", meta: "720 ms" },
+      { id: "gpt-4.1", tag: "Stable", meta: "640 ms" },
+      { id: "o4-mini", tag: "Reasoning", meta: "720 ms" },
+    ],
+  },
+  {
+    key: "open",
+    label: "Open",
+    idle: "/assets/dock/open-idle.svg",
+    active: "/assets/dock/open-active.svg",
+    row: "/assets/dock/open-row.svg",
+    rgb: "255,77,77",
+    border: "rgba(255,77,77,0.2)",
+    left: 494,
+    width: 150,
+    iconLeft: 12,
+    textLeft: 56,
+    models: [
+      { id: "nemotron-ultra", tag: "Frontier", meta: "1.6 s" },
+      { id: "nemotron-super", tag: "Reasoning", meta: "840 ms" },
+      { id: "nemotron-nano", tag: "Fast", meta: "210 ms" },
+      { id: "deepseek-v3", tag: "Stable", meta: "560 ms" },
     ],
   },
 ];
