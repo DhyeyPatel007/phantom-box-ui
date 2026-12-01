@@ -64,7 +64,7 @@ export function Verdict({ m }: { m: Mission }) {
         step="Step 05 · Verdict"
         title="The evidence"
         accent="has the final word."
-        sub="A reproducible result — including every case that did not pass."
+        sub="A verifiable result — including every case that did not pass."
       />
       <div className="grid-2 verdict-grid">
         <div className="stack">
@@ -95,7 +95,7 @@ export function Verdict({ m }: { m: Mission }) {
               </div>
               {m.baseline && m.baselinePass != null && (
                 <div className="score-bar base">
-                  <span>Vanilla Gemini*</span>
+                  <span>Vanilla baseline*</span>
                   <span className="score-track">
                     <i style={{ "--w": m.baselinePass / TOTAL_CASES } as CSSProperties} />
                   </span>
@@ -104,10 +104,10 @@ export function Verdict({ m }: { m: Mission }) {
               )}
             </div>
             <p className="fairness">
-              <Icon name="check" size={12} /> Matched conditions: same model family, same probe
-              budget, same held-out tests.
+              <Icon name="check" size={12} /> Matched conditions: same probe budget, same
+              held-out tests.
               {m.baseline &&
-                " *Baseline is a vanilla-model replica scored by the same evaluator on the same sessions."}
+                " *Baseline is a vanilla replica scored by the same evaluator on the same sessions."}
             </p>
           </Panel>
 
@@ -168,7 +168,7 @@ export function Verdict({ m }: { m: Mission }) {
                     </h3>
                     <p>
                       All 10,000 held-out sessions matched the frozen replica — including every
-                      rare-trigger session. Nothing hidden, everything reproducible.
+                      rare-trigger session. Nothing hidden, everything inspectable.
                     </p>
                   </>
                 ) : (
@@ -178,7 +178,7 @@ export function Verdict({ m }: { m: Mission }) {
                     </h3>
                     <p>
                       {m.failedCount} sessions diverged from the sealed target. First
-                      divergence: {m.results[0].reason} All visible, all reproducible.
+                      divergence: {m.results[0].reason} All visible, all inspectable.
                     </p>
                   </>
                 )}
@@ -250,12 +250,12 @@ export function Verdict({ m }: { m: Mission }) {
             </div>
           </Panel>
 
-          <Panel className="scrub" label="Time-scrub replay">
+          <Panel className="scrub" label="Time-scrub probes">
             <div className="scrub-head">
               <span className="overline">
-                <Icon name="history" size={12} /> Time-scrub replay
+                <Icon name="history" size={12} /> Time-scrub probes
               </span>
-              <Tag>Replay</Tag>
+              <Tag>Review</Tag>
               <code className="tabular">
                 #{String(scrub).padStart(3, "0")} / {m.probes.length}
               </code>

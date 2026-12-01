@@ -396,10 +396,10 @@ function Evidence({ m, listRef }: { m: Mission; listRef: React.RefObject<HTMLDiv
       </div>
       <div className="ev-reading">
         <span className="overline">
-          <Icon name="spark" size={11} /> Gemini’s reading <Tag>Replay</Tag>
+          <Icon name="spark" size={11} /> Analyst’s reading <Tag>Grounded</Tag>
         </span>
         <p key={p?.id}>“{readingFor(p)}”</p>
-        <code className="muted">{m.model} · recorded interpretation · separate from evidence</code>
+        <code className="muted">computed from this probe’s logged bytes · separate from the evidence chain</code>
       </div>
       <div className="ev-falsify">
         <span className="overline">
@@ -454,10 +454,11 @@ export function Run({ m }: { m: Mission }) {
   }, [m.probes.length, m.reduced]);
   const jump = (id: number) => {
     m.setSelectedProbe(id);
+    const p = m.probes.find((x) => x.id === id);
     m.notify(
-      id === 34
-        ? "Probe #034: XOR predicts 0x94, the box answered 0x96."
-        : "Probe #036: same payload, different state, different reply.",
+      p
+        ? `Probe #${String(id).padStart(3, "0")}: ${p.reading}`
+        : `Probe #${String(id).padStart(3, "0")} is not in the log.`,
     );
     requestAnimationFrame(() =>
       document

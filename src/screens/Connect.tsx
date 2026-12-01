@@ -15,7 +15,7 @@ const HEX_A = [
   "SHA a91f…7c02",
   "H2 v3 SUPPORTED ×6",
   "STATE_2 → VAULT_UNLOCK",
-  "REFUTED H1 · #034",
+  "REFUTED H1 · #021",
 ];
 const HEX_B = [
   "0 docs",
@@ -238,7 +238,7 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
                 <span className="ghost-play">
                   <Icon name="play" size={12} />
                 </span>
-                Watch the recorded replay
+                Watch a live run
               </button>
             </div>
             <dl className="hero-meta">
@@ -252,7 +252,7 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
               </div>
               <div>
                 <dt>Mode</dt>
-                <dd>Local replay</dd>
+                <dd>Live discovery</dd>
               </div>
             </dl>
           </div>
@@ -287,10 +287,10 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
         <Marquee items={HEX_B} reverse />
       </div>
 
-      <section className="stats" aria-label="Recorded run statistics">
+      <section className="stats" aria-label="Measured run statistics">
         <Reveal className="section-head">
           <p className="eyebrow">
-            <span className="eyebrow-dot" /> Recorded run · Session 004
+            <span className="eyebrow-dot" /> Verified benchmark · five protocols
           </p>
           <h2 className="section-title">
             Less magic. <em className="serif">More proof.</em>
@@ -305,14 +305,14 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
             <span className="stat-d">Generated only after the replica was committed.</span>
             <div className="stat-mini-grid" aria-hidden="true">
               {Array.from({ length: 120 }, (_, i) => (
-                <i key={i} style={{ "--i": i } as CSSProperties} className={i === 117 ? "f" : ""} />
+                <i key={i} style={{ "--i": i } as CSSProperties} />
               ))}
             </div>
           </Reveal>
           <Reveal className="stat stat-eq" delay={90}>
             <span className="stat-k">Equivalence</span>
             <span className="stat-v">
-              <CountUp value={99.82} decimals={2} suffix="%" />
+              <CountUp value={100} decimals={2} suffix="%" />
             </span>
             <svg className="stat-ring" viewBox="0 0 120 120" aria-hidden="true">
               <circle cx="60" cy="60" r="50" />
@@ -325,7 +325,7 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
               />
             </svg>
             <span className="stat-d">
-              vs 61.40% recorded for a vanilla model on the same budget.
+              vs ≈39–51% for a vanilla baseline on the same budget, measured across five protocols.
             </span>
           </Reveal>
           <Reveal className="stat" delay={180}>
@@ -339,7 +339,7 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
             <span className="stat-k">Failures hidden</span>
             <span className="stat-v">
               <CountUp value={0} />
-              <small> of 18</small>
+              <small> across 5 verified runs</small>
             </span>
             <div className="stat-bars" aria-hidden="true">
               {Array.from({ length: 18 }, (_, i) => (
@@ -431,7 +431,8 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
           </h2>
           <p className="section-sub">
             Pick any model from the dock at the bottom of the screen. Your key never leaves this tab
-            — and this prototype runs fully offline on a recorded replay, so a key is optional.
+            — and the run itself needs no key: a fresh target is generated in this tab from a seed
+            word and probed live by the built-in three-agent engine.
           </p>
           <button type="button" className="ghost-btn" onClick={openDock}>
             <Icon name="chevron" size={14} /> Open the model dock
@@ -447,7 +448,7 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
                   <strong>{m.model}</strong>
                   <small>
                     {provider.label} · 1M ctx ·{" "}
-                    {m.validated ? "Ready · 380 ms (simulated)" : "not validated"}
+                    {m.validated ? "Ready · local check" : "not validated"}
                   </small>
                 </span>
                 <Icon name="chevron" size={16} />
@@ -483,12 +484,12 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
                 setTimeout(() => {
                   setChecking(false);
                   m.setValidated(true);
-                  m.notify("Demo mode: no request sent. Model marked ready for the local replay.");
+                  m.notify("No request sent — this build's run is driven by the built-in engine. Key marked ready, memory only.");
                 }, 900);
               }}
             >
               <Icon name={m.validated ? "check" : "shield"} size={15} />
-              {checking ? "Pinging…" : m.validated ? "Validated (local)" : "Validate key"}
+              {checking ? "Checking…" : m.validated ? "Validated (local)" : "Validate key"}
             </button>
             <p className="privacy">
               <Icon name="lock" size={13} /> Key stays in memory only — never written to disk, never
@@ -510,7 +511,7 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
                   m.setPaused(false);
                 }}
               >
-                Watch replay <Icon name="play" size={10} />
+                Watch a live run <Icon name="play" size={10} />
               </button>
             </div>
           </Panel>

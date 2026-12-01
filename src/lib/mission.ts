@@ -17,7 +17,7 @@ import {
   type EvidenceEntry,
   type ProbeVerdict,
 } from "../engine/hashChain";
-import { AdaptiveDiscoveryPlanner } from "../engine/discoveryPlan";
+import { AdaptiveDiscoveryPlanner, verifyLoggedProbesReplay } from "../engine/discoveryPlan";
 import {
   generateReplicaPython,
   generateSpecMarkdown,
@@ -32,11 +32,14 @@ import {
 export const TOTAL_CASES = TOTAL_EVAL_SESSIONS;
 export const SEED_PROBES = 37;
 
+type LoggedProbe = { txBytes: number[]; rxBytes: number[]; requiresReset: boolean };
+
 type Engine = {
   spec: ProtocolSpec;
   target: BlackBoxTarget;
   planner: AdaptiveDiscoveryPlanner;
   chain: EvidenceEntry[];
+  loggedProbes: LoggedProbe[];
 };
 
 function makeEngine(seedWord: string, budget: number): Engine {
@@ -46,6 +49,7 @@ function makeEngine(seedWord: string, budget: number): Engine {
     target: new BlackBoxTarget(spec),
     planner: new AdaptiveDiscoveryPlanner(spec, budget),
     chain: [createGenesisEntry(spec.targetHash, seedWord, new Date().toISOString())],
+    loggedProbes: [],
   };
 }
 
@@ -102,12 +106,14 @@ export function useMission() {
   const [locked, setLocked] = useState(false);
 
   const [probes, setProbes] = useState<Probe[]>([]);
+  const [discoveryDone, setDiscoveryDone] = useState(false);
   const [paused, setPaused] = useState(true);
   const [selectedProbe, setSelectedProbe] = useState<number | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [chainOk, setChainOk] = useState<boolean | null>(null);
 
   const [frozen, setFrozen] = useState(false);
+  const [replayCheck, setReplayCheck] = useState<{ matched: number; total: number; rate: number } | null>(null);
   const [hashes, setHashes] = useState({ replica: "", spec: "", test: "", ts: "" });
   const [evaluating, setEvaluating] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -159,10 +165,11 @@ export function useMission() {
     const candidate = eng.planner.assignNextProbe();
     if (!candidate) {
       setPaused(true);
+      setDiscoveryDone(true);
       notify(
         eng.planner.stopReason === "COMPLETE"
-          ? `Knowledge model complete — supervisor stopped early at ${eng.planner.probesExecuted} probes. Halo is ready to audit.`
-          : "Probe budget spent. Halo is ready to audit.",
+          ? `Knowledge model complete — supervisor stopped early at ${eng.planner.probesExecuted} probes. Ready for the audit gate.`
+          : "Probe budget spent. Ready for the audit gate.",
       );
       return;
     }
@@ -170,6 +177,11 @@ export function useMission() {
     try {
       const step = eng.planner.executeAssignedProbe(candidate, eng.target, probes.length + 1);
       const res = step.response;
+      eng.loggedProbes.push({
+        txBytes: step.txBytes,
+        rxBytes: res.rx,
+        requiresReset: step.requiresReset,
+      });
       const entry = appendEvidenceEntry(eng.chain, {
         type: step.verdict === "REFUTED" ? "FALSIFICATION" : "PROBE",
         agent: "PROBER",
@@ -218,6 +230,8 @@ export function useMission() {
     setProbes([]);
     setSelectedProbe(null);
     setFrozen(false);
+    setDiscoveryDone(false);
+    setReplayCheck(null);
     setResults([]);
     setProgress(0);
     setBaselinePass(null);
@@ -264,6 +278,12 @@ export function useMission() {
       probes.length,
     );
     const test = computePostCommitSeed(replica.hash, eng.spec.targetHash, ts);
+    const replay = verifyLoggedProbesReplay(
+      eng.spec,
+      new ReconstructedReplica(eng.planner.knowledge),
+      eng.loggedProbes,
+    );
+    setReplayCheck(replay);
     const entry = appendEvidenceEntry(eng.chain, {
       type: "FREEZE_COMMIT",
       agent: "SUPERVISOR",
@@ -402,6 +422,7 @@ export function useMission() {
     locked,
     lockTarget,
     probes,
+    discoveryDone,
     paused,
     setPaused,
     selectedProbe,
@@ -411,6 +432,7 @@ export function useMission() {
     runVerify,
     frozen,
     freeze,
+    replayCheck,
     hashes,
     evaluating,
     progress,

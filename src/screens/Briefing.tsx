@@ -132,7 +132,7 @@ export function Briefing({ m }: { m: Mission }) {
             <Toggle
               on={m.baseline}
               onChange={m.setBaseline}
-              label="Race a vanilla Gemini baseline · same model, budget & tests"
+              label="Race a vanilla baseline · same budget & tests"
             />
 
             <div className="zero-note">

@@ -478,7 +478,7 @@ export class PostCommitEvaluator {
       let failBaseRx: number[] = [];
       let failReason = '';
 
-      const capturePhantomFail = this.phantomFailures.length < 500;
+      const capturePhantomFail = true; // store EVERY failure — the product promises "nothing hidden"
       const captureBaselineFail = this.baselineSampleFailures.length < 250;
 
       for (let step = 0; step < session.frames.length; step++) {

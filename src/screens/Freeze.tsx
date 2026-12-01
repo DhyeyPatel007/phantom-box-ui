@@ -90,13 +90,33 @@ export function Freeze({ m }: { m: Mission }) {
       () => m.notify("Hash copied."),
       () => m.notify("Clipboard unavailable — select the hash manually."),
     );
+  const refuted = m.probes.filter((p) => p.verdict.startsWith("REFUTED"));
+  const refutedNames = [...new Set(refuted.map((p) => p.verdict.replace("REFUTED ", "")))];
+  const refutedIds = refuted.map((p) => `#${String(p.id).padStart(3, "0")}`).join(", ");
+  const rc = m.replayCheck && m.replayCheck.total > 0 ? m.replayCheck : null;
   const checks = [
     [
-      "0 unexplained probes",
-      `${m.probes.length} of ${m.probes.length} exchanges reproduced by H2 v3`,
+      rc ? `${rc.total - rc.matched} unexplained probes` : "Replay check pending",
+      rc
+        ? `${rc.matched} of ${rc.total} logged exchanges reproduced byte-for-byte by the replica`
+        : "Runs against the logged probes when the replica is frozen",
     ],
-    ["All hypotheses consistent", "H1 and H3 refuted with linked evidence (#034, #036)"],
-    ["100% replay match", "replica.py reproduces every logged RX byte-for-byte"],
+    [
+      refuted.length ? "Hypotheses falsified on record" : "No hypotheses refuted",
+      refuted.length
+        ? `${refutedNames.join(" and ")} refuted with linked evidence (${refutedIds})`
+        : "Every hypothesis survived this run's probes",
+    ],
+    [
+      rc
+        ? `${Number.isInteger(rc.rate) ? rc.rate : rc.rate.toFixed(2)}% replay match`
+        : "Replay match unmeasured",
+      rc && rc.rate === 100
+        ? "replica.py reproduces every logged RX byte-for-byte"
+        : rc
+          ? `replica.py reproduces ${rc.matched} of ${rc.total} logged RX frames byte-for-byte`
+          : "Measured at freeze time from the logged probes",
+    ],
   ];
   const pass = m.progress - m.failedCount;
   return (
@@ -154,9 +174,24 @@ export function Freeze({ m }: { m: Mission }) {
                 <span className="overline">{m.frozen ? "Model frozen" : "Ready to freeze"}</span>
                 <h3>{m.frozen ? "replica.py is immutable." : "One commitment. No edits after."}</h3>
                 {!m.frozen && (
-                  <LiquidButton size={14} onClick={m.freeze} icon={<Icon name="lock" size={14} />}>
-                    Freeze replica.py
-                  </LiquidButton>
+                  <>
+                    <LiquidButton
+                      size={14}
+                      onClick={m.freeze}
+                      disabled={!m.discoveryDone}
+                      icon={<Icon name="lock" size={14} />}
+                    >
+                      Freeze replica.py
+                    </LiquidButton>
+                    {!m.discoveryDone && (
+                      <p className="muted">
+                        Discovery hasn’t finished — {m.probes.length} probes logged so far.
+                        The supervisor freezes only when the plan completes or the probe
+                        budget is spent; freezing earlier would commit a replica built
+                        from an empty model.
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -226,7 +261,7 @@ export function Freeze({ m }: { m: Mission }) {
               </div>
               {m.baseline && (
                 <div className="eval-bar eval-bar-base">
-                  <span>Vanilla Gemini*</span>
+                  <span>Vanilla baseline*</span>
                   <span className="eval-track">
                     <i
                       style={{

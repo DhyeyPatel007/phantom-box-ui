@@ -84,7 +84,7 @@ export default function App() {
             <Icon name="lock" size={11} /> HEAD {head ? `${head.slice(0, 4)}…` : "GENESIS"}
           </span>
           <span className="replay-pill hide-sm">
-            <i /> LOCAL / REPLAY
+            <i /> LOCAL / LIVE ENGINE
           </span>
           <div className="settings" ref={settingsRef}>
             <button
@@ -137,7 +137,7 @@ export default function App() {
           onSelect={(id) => {
             m.setModel(id);
             m.setValidated(false);
-            m.notify(`Brain swapped → ${id}. Local replay continues unchanged.`);
+            m.notify(`Brain swapped → ${id}. The built-in engine run is unchanged.`);
           }}
         />
       </div>
@@ -204,7 +204,7 @@ export default function App() {
             </div>
             <p className="muted">
               {m.selectedCase > 8000 ? "Boundary / trigger slice" : "Uniform slice"} · generated
-              after SHA-256 commitment · deterministic local fixture
+              after SHA-256 commitment · deterministic seeded stream
             </p>
           </div>
         </div>
