@@ -9,6 +9,7 @@ export type Probe = {
   rx: string;
   purpose: string;
   verdict: "SUPPORTED" | "REFUTED H1" | "REFUTED H3";
+  reading: string;
   hash: string;
   previous: string;
   diff: number;

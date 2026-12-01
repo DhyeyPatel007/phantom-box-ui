@@ -19,11 +19,13 @@ export type EvidenceEventType =
 
 export type ProbeVerdict = 'SUPPORTED' | 'REFUTED' | 'DISCOVERY' | 'ERROR' | 'NEUTRAL';
 
+export type EvidenceAgent = 'SYSTEM' | 'SUPERVISOR' | 'PROBER' | 'ANALYST' | 'EVALUATOR';
+
 export interface EvidenceEntry {
   seq: number;
   timestamp: string;
   type: EvidenceEventType;
-  agent: 'SYSTEM' | 'THOR' | 'TONY' | 'REED' | 'DOOM' | 'EVALUATOR';
+  agent: EvidenceAgent;
   summary: string;
   purposeTag?: string;
   verdict?: ProbeVerdict;

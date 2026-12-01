@@ -359,36 +359,48 @@ export function generateReplicaPython(k: DiscoveredKnowledge, seedWord: string, 
   hash: string;
 } {
   const hex2 = (n: number) => `0x${(n & 0xff).toString(16).toUpperCase().padStart(2, '0')}`;
-  const sigPy = `[${k.vaultSignature.map(hex2).join(', ')}]`;
+  const pyHexOrUnknown = (known: boolean, val: number) =>
+    known ? hex2(val) : 'None  # UNKNOWN (not discovered in probes)';
+  const pyIntOrUnknown = (known: boolean, val: number) =>
+    known ? `${val}` : 'None  # UNKNOWN (not discovered in probes)';
+  const sigPy = k.rareTriggerKnown
+    ? `[${k.vaultSignature.map(hex2).join(', ')}]`
+    : 'None  # UNKNOWN (not discovered in probes)';
 
   const code = `#!/usr/bin/env python3
 """
 PHANTOM-BOX Frozen Protocol Replica (replica.py)
+Built strictly from logged probe evidence (undiscovered fields = UNKNOWN).
 Seed Word   : ${seedWord}
 Target Hash : ${targetHash}
 Hints Used  : 0
 """
 
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
-MAGIC_HI = ${hex2(k.magicHi)}
-MAGIC_LO = ${hex2(k.magicLo)}
-VERSION = ${hex2(k.version)}
+MAGIC_HI: Optional[int] = ${pyHexOrUnknown(k.magicKnown, k.magicHi)}
+MAGIC_LO: Optional[int] = ${pyHexOrUnknown(k.magicKnown, k.magicLo)}
+VERSION: Optional[int] = ${pyHexOrUnknown(k.magicKnown, k.version)}
 
-CHECKSUM_INIT = ${hex2(k.checksumInit)}
-CHECKSUM_ROT = ${k.checksumRot}
-CHECKSUM_FINAL_MASK = ${hex2(k.checksumFinalMask)}
+CHECKSUM_INIT: Optional[int] = ${pyHexOrUnknown(k.checksumKnown, k.checksumInit)}
+CHECKSUM_ROT: Optional[int] = ${pyIntOrUnknown(k.checksumKnown, k.checksumRot)}
+CHECKSUM_FINAL_MASK: Optional[int] = ${pyHexOrUnknown(k.checksumKnown, k.checksumFinalMask)}
 
-NONCE_SALT = ${hex2(k.nonceSalt)}
-AUTH_MASK_HI = ${hex2(k.authMaskHi)}
-AUTH_MASK_LO = ${hex2(k.authMaskLo)}
-SESSION_TOKEN_BASE = ${hex2(k.sessionTokenBase)}
-ELEVATE_KEY = ${hex2(k.elevateKey)}
-TRIGGER_KEY = ${hex2(k.triggerKey)}
-VAULT_SIGNATURE = ${sigPy}
+NONCE_SALT: Optional[int] = ${pyHexOrUnknown(k.checksumKnown, k.nonceSalt)}
+AUTH_MASK_HI: Optional[int] = ${pyHexOrUnknown(k.handshakeKnown, k.authMaskHi)}
+AUTH_MASK_LO: Optional[int] = ${pyHexOrUnknown(k.handshakeKnown, k.authMaskLo)}
+SESSION_TOKEN_BASE: Optional[int] = ${pyHexOrUnknown(k.handshakeKnown, k.sessionTokenBase)}
+ELEVATE_KEY: Optional[int] = ${pyHexOrUnknown(k.elevatedKnown, k.elevateKey)}
+TRIGGER_KEY: Optional[int] = ${pyHexOrUnknown(k.rareTriggerKnown, k.triggerKey)}
+VAULT_SIGNATURE: Optional[List[int]] = ${sigPy}
 
+MAGIC_DISCOVERED = ${k.magicKnown ? 'True' : 'False'}
+CHECKSUM_DISCOVERED = ${k.checksumKnown ? 'True' : 'False'}
+HANDSHAKE_DISCOVERED = ${k.handshakeKnown ? 'True' : 'False'}
+TELEMETRY_DISCOVERED = ${k.telemetryKnown ? 'True' : 'False'}
 ELEVATED_DISCOVERED = ${k.elevatedKnown ? 'True' : 'False'}
 RARE_TRIGGER_DISCOVERED = ${k.rareTriggerKnown ? 'True' : 'False'}
+RESET_DISCOVERED = ${k.resetKnown ? 'True' : 'False'}
 
 
 def rotl8(val: int, shift: int) -> int:
@@ -398,6 +410,11 @@ def rotl8(val: int, shift: int) -> int:
 
 
 def compute_checksum(frame_without_crc: List[int]) -> int:
+    if not CHECKSUM_DISCOVERED or CHECKSUM_INIT is None or CHECKSUM_ROT is None or CHECKSUM_FINAL_MASK is None:
+        acc = 0
+        for b in frame_without_crc:
+            acc ^= b & 0xFF
+        return acc & 0xFF
     acc = CHECKSUM_INIT & 0xFF
     for b in frame_without_crc:
         acc = rotl8(acc ^ (b & 0xFF), CHECKSUM_ROT)
@@ -405,7 +422,10 @@ def compute_checksum(frame_without_crc: List[int]) -> int:
 
 
 def build_frame(opcode: int, payload: List[int]) -> List[int]:
-    body = [MAGIC_HI, MAGIC_LO, VERSION, opcode & 0xFF, len(payload) & 0xFF, *[b & 0xFF for b in payload]]
+    m_hi = MAGIC_HI if MAGIC_HI is not None else 0x00
+    m_lo = MAGIC_LO if MAGIC_LO is not None else 0x00
+    ver = VERSION if VERSION is not None else 0x01
+    body = [m_hi, m_lo, ver, opcode & 0xFF, len(payload) & 0xFF, *[b & 0xFF for b in payload]]
     return body + [compute_checksum(body)]
 
 
@@ -423,7 +443,7 @@ class PhantomReplica:
         if len(tx) < 6:
             return build_frame(0xE1, [len(tx)])
         m_hi, m_lo, ver, op, length = tx[:5]
-        if m_hi != MAGIC_HI or m_lo != MAGIC_LO or ver != VERSION:
+        if not MAGIC_DISCOVERED or m_hi != MAGIC_HI or m_lo != MAGIC_LO or ver != VERSION:
             return build_frame(0xE0, [m_hi, m_lo])
         if len(tx) != 6 + length or length > 16:
             return build_frame(0xE1, [length, len(tx) - 6])
@@ -432,7 +452,7 @@ class PhantomReplica:
 
         payload = tx[5 : 5 + length]
 
-        if op == 0x01:
+        if op == 0x01 and CHECKSUM_DISCOVERED and NONCE_SALT is not None:
             if self.state != "S0_IDLE":
                 return build_frame(0xE3, [0x01])
             c_byte = payload[0] if payload else 0x00
@@ -443,7 +463,7 @@ class PhantomReplica:
             self.state = "S1_CHALLENGE"
             return build_frame(0x81, [n0, n1])
 
-        if op == 0x02:
+        if op == 0x02 and HANDSHAKE_DISCOVERED and AUTH_MASK_HI is not None and AUTH_MASK_LO is not None and SESSION_TOKEN_BASE is not None:
             if self.state != "S1_CHALLENGE":
                 return build_frame(0xE3, [0x02])
             e0 = (self.active_nonce[0] ^ AUTH_MASK_HI) & 0xFF
@@ -454,7 +474,7 @@ class PhantomReplica:
             token = (SESSION_TOKEN_BASE ^ self.active_nonce[0]) & 0xFF
             return build_frame(0x82, [token])
 
-        if op == 0x03:
+        if op == 0x03 and TELEMETRY_DISCOVERED:
             if self.state not in ("S2_AUTHENTICATED", "S3_ELEVATED"):
                 return build_frame(0xE3, [0x03])
             if not (1 <= len(payload) <= 8):
@@ -466,7 +486,7 @@ class PhantomReplica:
             flag = 0x01 if self.state == "S3_ELEVATED" else 0x00
             return build_frame(0x83, [len(payload), rolled, flag])
 
-        if op == 0x04 and ELEVATED_DISCOVERED:
+        if op == 0x04 and ELEVATED_DISCOVERED and ELEVATE_KEY is not None:
             if self.state != "S2_AUTHENTICATED":
                 return build_frame(0xE3, [0x04])
             if len(payload) != 1 or payload[0] != ELEVATE_KEY:
@@ -474,13 +494,13 @@ class PhantomReplica:
             self.state = "S3_ELEVATED"
             return build_frame(0x84, [0x01])
 
-        if op == 0x05:
+        if op == 0x05 and HANDSHAKE_DISCOVERED:
             if self.state not in ("S2_AUTHENTICATED", "S3_ELEVATED"):
                 return build_frame(0xE3, [0x05])
             self.reset()
             return build_frame(0x85, [0x00])
 
-        if op == 0x06 and RARE_TRIGGER_DISCOVERED:
+        if op == 0x06 and RARE_TRIGGER_DISCOVERED and TRIGGER_KEY is not None and VAULT_SIGNATURE is not None:
             if self.state != "S3_ELEVATED":
                 return build_frame(0xE3, [0x06])
             if payload == [0xDE, 0xAD, TRIGGER_KEY]:
@@ -488,7 +508,7 @@ class PhantomReplica:
                 return build_frame(0x8F, list(VAULT_SIGNATURE))
             return build_frame(0xE4, [0x06])
 
-        if op == 0x07 and RARE_TRIGGER_DISCOVERED:
+        if op == 0x07 and RESET_DISCOVERED:
             if self.state != "S4_VAULT_TRIGGER":
                 return build_frame(0xE3, [0x07])
             self.reset()
@@ -511,6 +531,17 @@ export function generateSpecMarkdown(
   probeCount: number
 ): { markdown: string; hash: string } {
   const hex2 = (n: number) => `0x${(n & 0xff).toString(16).toUpperCase().padStart(2, '0')}`;
+  const magicDisplay = k.magicKnown ? `\`${bytesToHex([k.magicHi, k.magicLo])}\`` : '`UNKNOWN`';
+  const versionDisplay = k.magicKnown ? `\`${hex2(k.version)}\`` : '`UNKNOWN`';
+  const checksumBlock = k.checksumKnown
+    ? `\`\`\`
+acc = ${hex2(k.checksumInit)}
+for byte in frame[0 .. len-2]:
+    acc = rotl8(acc ^ byte, ${k.checksumRot})
+checksum = (acc ^ ${hex2(k.checksumFinalMask)}) & 0xFF
+\`\`\``
+    : '`UNKNOWN` — not yet proven by logged probe evidence.';
+
   const markdown = `# PHANTOM-BOX Reconstructed Protocol Specification
 
 - **Seed Word**: \`${seedWord}\`
@@ -518,31 +549,27 @@ export function generateSpecMarkdown(
 - **Evidence Chain Head**: \`${chainHead}\`
 - **Observed Probes**: \`${probeCount}\`
 - **Hints Used**: \`0\`
+- **Grounding Rule**: Discovered probe evidence only; unproven fields are explicitly \`UNKNOWN\`.
 
 ## 1. Wire Frame Format
 \`[MAGIC_HI, MAGIC_LO, VERSION, OPCODE, PAYLOAD_LEN, ...PAYLOAD(0..16), CHECKSUM]\`
 
-- **Magic Preamble**: \`${bytesToHex([k.magicHi, k.magicLo])}\`
-- **Protocol Version**: \`${hex2(k.version)}\`
+- **Magic Preamble**: ${magicDisplay}
+- **Protocol Version**: ${versionDisplay}
 
-## 2. Checksum Formula (H2 v3 — Supported)
-\`\`\`
-acc = ${hex2(k.checksumInit)}
-for byte in frame[0 .. len-2]:
-    acc = rotl8(acc ^ byte, ${k.checksumRot})
-checksum = (acc ^ ${hex2(k.checksumFinalMask)}) & 0xFF
-\`\`\`
+## 2. Checksum Formula (${k.checksumKnown ? 'H2 v3 — Supported by Evidence' : 'UNKNOWN'})
+${checksumBlock}
 
 ## 3. Discovered Finite State Machine
 | From State | Opcode | Payload Condition | Next State | Response |
 | :--- | :--- | :--- | :--- | :--- |
-| \`S0_IDLE\` | \`0x01 HELLO\` | Optional 1-byte client seed | \`S1_CHALLENGE\` | \`0x81 ACK_CHALLENGE [n0, n1]\` |
-| \`S1_CHALLENGE\` | \`0x02 AUTH\` | \`[n0 ^ ${hex2(k.authMaskHi)}, n1 ^ ${hex2(k.authMaskLo)}]\` | \`S2_AUTHENTICATED\` | \`0x82 ACK_AUTH [token]\` |
-| \`S2_AUTHENTICATED\` | \`0x03 TELEMETRY\` | 1..8 data bytes | \`S2_AUTHENTICATED\` | \`0x83 ACK_DATA [len, rolled, 0x00]\` |
-| \`S2_AUTHENTICATED\` | \`0x04 MODE_SWITCH\` | ${k.elevatedKnown ? `\`[${hex2(k.elevateKey)}]\`` : '_Undiscovered_'} | ${k.elevatedKnown ? '`S3_ELEVATED`' : '_Unknown_'} | \`0x84 ACK_ELEVATED [0x01]\` |
-| \`S2_AUTHENTICATED / S3\` | \`0x05 CLOSE\` | Empty | \`S0_IDLE\` | \`0x85 ACK_BYE [0x00]\` |
-| \`S3_ELEVATED\` | \`0x06 EXEC\` | ${k.rareTriggerKnown ? `\`[0xDE, 0xAD, ${hex2(k.triggerKey)}]\` (Rare Trigger)` : '_Undiscovered_'} | ${k.rareTriggerKnown ? '`S4_VAULT_TRIGGER`' : '_Unknown_'} | \`0x8F ACK_TRIGGER [${bytesToHex([...k.vaultSignature])}]\` |
-| \`S4_VAULT_TRIGGER\` | \`0x07 RESET\` | Empty | \`S0_IDLE\` | \`0x87 ACK_RESET [0x00]\` |
+| \`S0_IDLE\` | \`0x01 HELLO\` | ${k.checksumKnown ? 'Optional 1-byte client seed' : '`UNKNOWN`'} | ${k.checksumKnown ? '`S1_CHALLENGE`' : '`UNKNOWN`'} | ${k.checksumKnown ? '`0x81 ACK_CHALLENGE [n0, n1]`' : '`UNKNOWN`'} |
+| \`S1_CHALLENGE\` | \`0x02 AUTH\` | ${k.handshakeKnown ? `\`[n0 ^ ${hex2(k.authMaskHi)}, n1 ^ ${hex2(k.authMaskLo)}]\`` : '`UNKNOWN`'} | ${k.handshakeKnown ? '`S2_AUTHENTICATED`' : '`UNKNOWN`'} | ${k.handshakeKnown ? '`0x82 ACK_AUTH [token]`' : '`UNKNOWN`'} |
+| \`S2_AUTHENTICATED\` | \`0x03 TELEMETRY\` | ${k.telemetryKnown ? '1..8 data bytes' : '`UNKNOWN`'} | ${k.telemetryKnown ? '`S2_AUTHENTICATED`' : '`UNKNOWN`'} | ${k.telemetryKnown ? '`0x83 ACK_DATA [len, rolled, 0x00]`' : '`UNKNOWN`'} |
+| \`S2_AUTHENTICATED\` | \`0x04 MODE_SWITCH\` | ${k.elevatedKnown ? `\`[${hex2(k.elevateKey)}]\`` : '`UNKNOWN`'} | ${k.elevatedKnown ? '`S3_ELEVATED`' : '`UNKNOWN`'} | ${k.elevatedKnown ? '`0x84 ACK_ELEVATED [0x01]`' : '`UNKNOWN`'} |
+| \`S2_AUTHENTICATED / S3\` | \`0x05 CLOSE\` | ${k.handshakeKnown ? 'Empty' : '`UNKNOWN`'} | ${k.handshakeKnown ? '`S0_IDLE`' : '`UNKNOWN`'} | ${k.handshakeKnown ? '`0x85 ACK_BYE [0x00]`' : '`UNKNOWN`'} |
+| \`S3_ELEVATED\` | \`0x06 EXEC\` | ${k.rareTriggerKnown ? `\`[0xDE, 0xAD, ${hex2(k.triggerKey)}]\` (Rare Trigger)` : '`UNKNOWN`'} | ${k.rareTriggerKnown ? '`S4_VAULT_TRIGGER`' : '`UNKNOWN`'} | ${k.rareTriggerKnown ? `\`0x8F ACK_TRIGGER [${bytesToHex([...k.vaultSignature])}]\`` : '`UNKNOWN`'} |
+| \`S4_VAULT_TRIGGER\` | \`0x07 RESET\` | ${k.resetKnown ? 'Empty' : '`UNKNOWN`'} | ${k.resetKnown ? '`S0_IDLE`' : '`UNKNOWN`'} | ${k.resetKnown ? '`0x87 ACK_RESET [0x00]`' : '`UNKNOWN`'} |
 `;
 
   return {

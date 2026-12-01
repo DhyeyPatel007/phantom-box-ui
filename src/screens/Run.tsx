@@ -237,6 +237,8 @@ function Hypothesis({ m, jump }: { m: Mission; jump: (id: number) => void }) {
   const supported = m.probes.filter(
     (p) => p.purpose === "Checksum isolation" && p.verdict === "SUPPORTED",
   ).length;
+  const refutedH1 = m.probes.find((p) => p.verdict === "REFUTED H1");
+  const refutedH3 = m.probes.find((p) => p.verdict === "REFUTED H3");
   return (
     <Panel className="hypo-panel" label="Working hypothesis">
       <PanelHead
@@ -249,11 +251,11 @@ function Hypothesis({ m, jump }: { m: Mission; jump: (id: number) => void }) {
         }
       />
       <div className="hypo-body">
-        <span className="overline">Additive checksum · state-aware</span>
+        <span className="overline">Rotating checksum · state-aware</span>
         <div className="formula">
           <code>
-            <span className="f-k">checksum</span> = <span className="f-fn">Σ</span> frame[0:5]{" "}
-            <span className="f-op">&amp; 0xFF</span>
+            <span className="f-k">checksum</span> = <span className="f-fn">rotl</span>(acc ^ byte, r){" "}
+            <span className="f-op">^ mask</span>
           </code>
           <span className="formula-ok">
             <Icon name="check" size={14} />
@@ -264,12 +266,16 @@ function Hypothesis({ m, jump }: { m: Mission; jump: (id: number) => void }) {
             <Icon name="check" size={11} /> Supported ×{supported}
           </Tag>
           <span className="refuted-label">Refuted</span>
-          <button type="button" className="refuted-pill" onClick={() => jump(34)}>
-            H1 · XOR <Icon name="arrowUpRight" size={11} />
-          </button>
-          <button type="button" className="refuted-pill" onClick={() => jump(36)}>
-            H3 · stateless <Icon name="arrowUpRight" size={11} />
-          </button>
+          {refutedH1 && (
+            <button type="button" className="refuted-pill" onClick={() => jump(refutedH1.id)}>
+              H1 · XOR <Icon name="arrowUpRight" size={11} />
+            </button>
+          )}
+          {refutedH3 && (
+            <button type="button" className="refuted-pill" onClick={() => jump(refutedH3.id)}>
+              H3 · stateless <Icon name="arrowUpRight" size={11} />
+            </button>
+          )}
         </div>
       </div>
     </Panel>
@@ -278,11 +284,7 @@ function Hypothesis({ m, jump }: { m: Mission; jump: (id: number) => void }) {
 
 function readingFor(p: Probe | undefined) {
   if (!p) return "Waiting for the first exchange.";
-  if (p.verdict === "REFUTED H1")
-    return "XOR would predict 0x94 here; the box answered 0x96. The checksum is additive, not XOR — H1 is out.";
-  if (p.verdict === "REFUTED H3")
-    return "Same payload, different state, different reply. The protocol is stateful — H3 cannot hold.";
-  return `Reply opcode = request | 0x80 and value XOR 0x2A, again. The fifth byte participates in the sum — consistent with H2 on probe #${String(p.id).padStart(3, "0")}.`;
+  return p.reading;
 }
 
 function Evidence({ m, listRef }: { m: Mission; listRef: React.RefObject<HTMLDivElement | null> }) {
@@ -400,31 +402,28 @@ function Evidence({ m, listRef }: { m: Mission; listRef: React.RefObject<HTMLDiv
         <code className="muted">{m.model} · recorded interpretation · separate from evidence</code>
       </div>
       <div className="ev-falsify">
-        <span className="overline">Falsification log · 2 refuted</span>
-        <button
-          type="button"
-          onClick={() =>
-            document.getElementById("probe-34") &&
-            (m.setSelectedProbe(34),
-            document
-              .getElementById("probe-34")!
-              .scrollIntoView({ block: "center", behavior: "smooth" }))
-          }
-        >
-          <i /> H1 · XOR checksum <code>#034 ↗</code>
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            document.getElementById("probe-36") &&
-            (m.setSelectedProbe(36),
-            document
-              .getElementById("probe-36")!
-              .scrollIntoView({ block: "center", behavior: "smooth" }))
-          }
-        >
-          <i /> H3 · stateless echo <code>#036 ↗</code>
-        </button>
+        <span className="overline">
+          Falsification log · {m.probes.filter((x) => x.verdict !== "SUPPORTED").length} refuted
+        </span>
+        {m.probes
+          .filter((x) => x.verdict !== "SUPPORTED")
+          .map((x) => (
+            <button
+              key={x.id}
+              type="button"
+              onClick={() =>
+                document.getElementById(`probe-${x.id}`) &&
+                (m.setSelectedProbe(x.id),
+                document
+                  .getElementById(`probe-${x.id}`)!
+                  .scrollIntoView({ block: "center", behavior: "smooth" }))
+              }
+            >
+              <i /> {x.verdict.replace("REFUTED ", "")} ·{" "}
+              {x.verdict === "REFUTED H1" ? "XOR checksum" : "stateless echo"}{" "}
+              <code>#{String(x.id).padStart(3, "0")} ↗</code>
+            </button>
+          ))}
       </div>
       <footer className="ev-controls">
         <span className="muted">

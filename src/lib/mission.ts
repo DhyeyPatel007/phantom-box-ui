@@ -15,14 +15,13 @@ import {
   createGenesisEntry,
   verifyHashChain,
   type EvidenceEntry,
+  type ProbeVerdict,
 } from "../engine/hashChain";
-import { buildDiscoveryPlan, type DiscoveryStepSpec } from "../engine/discoveryPlan";
+import { AdaptiveDiscoveryPlanner } from "../engine/discoveryPlan";
 import {
-  createEmptyKnowledge,
   generateReplicaPython,
   generateSpecMarkdown,
   ReconstructedReplica,
-  type DiscoveredKnowledge,
 } from "../engine/replica";
 import {
   computePostCommitSeed,
@@ -36,9 +35,8 @@ export const SEED_PROBES = 37;
 type Engine = {
   spec: ProtocolSpec;
   target: BlackBoxTarget;
-  plan: DiscoveryStepSpec[];
+  planner: AdaptiveDiscoveryPlanner;
   chain: EvidenceEntry[];
-  knowledge: DiscoveredKnowledge;
 };
 
 function makeEngine(seedWord: string, budget: number): Engine {
@@ -46,9 +44,8 @@ function makeEngine(seedWord: string, budget: number): Engine {
   return {
     spec,
     target: new BlackBoxTarget(spec),
-    plan: buildDiscoveryPlan(spec, budget),
+    planner: new AdaptiveDiscoveryPlanner(spec, budget),
     chain: [createGenesisEntry(spec.targetHash, seedWord, new Date().toISOString())],
-    knowledge: createEmptyKnowledge(),
   };
 }
 
@@ -73,12 +70,9 @@ function displayPurpose(tag: string): string {
   return "State transition";
 }
 
-function displayVerdict(step: DiscoveryStepSpec): Probe["verdict"] {
-  if (step.expectedVerdict === "REFUTED") {
-    const id = step.refuteHypothesis?.id ?? step.hypothesisId;
-    return id === "H3" ? "REFUTED H3" : "REFUTED H1";
-  }
-  if (step.expectedVerdict === "ERROR") return "REFUTED H1";
+function displayVerdict(verdict: ProbeVerdict, hypothesisId: string): Probe["verdict"] {
+  if (verdict === "REFUTED") return hypothesisId === "H3" ? "REFUTED H3" : "REFUTED H1";
+  if (verdict === "ERROR") return "REFUTED H1";
   return "SUPPORTED";
 }
 
@@ -142,7 +136,7 @@ export function useMission() {
   useEffect(() => {
     const eng = engineRef.current!;
     setTargetHash(eng.spec.targetHash);
-    setPlanTotal(eng.plan.length);
+    setPlanTotal(60);
     setChallengePresets(challengePresetsFor(eng.spec));
   }, []);
 
@@ -162,21 +156,26 @@ export function useMission() {
   const addProbe = useCallback(() => {
     if (busy.current) return;
     const eng = engineRef.current!;
-    const step = eng.plan[probes.length];
-    if (!step) {
+    const candidate = eng.planner.assignNextProbe();
+    if (!candidate) {
       setPaused(true);
+      notify(
+        eng.planner.stopReason === "COMPLETE"
+          ? `Knowledge model complete — supervisor stopped early at ${eng.planner.probesExecuted} probes. Halo is ready to audit.`
+          : "Probe budget spent. Halo is ready to audit.",
+      );
       return;
     }
     busy.current = true;
     try {
-      if (step.requiresReset) eng.target.reset();
-      const res = eng.target.send(step.txBytes);
+      const step = eng.planner.executeAssignedProbe(candidate, eng.target, probes.length + 1);
+      const res = step.response;
       const entry = appendEvidenceEntry(eng.chain, {
-        type: step.expectedVerdict === "REFUTED" ? "FALSIFICATION" : "PROBE",
-        agent: step.agentFocus.toUpperCase() as "THOR" | "TONY" | "REED",
+        type: step.verdict === "REFUTED" ? "FALSIFICATION" : "PROBE",
+        agent: "PROBER",
         summary: step.summary,
         purposeTag: step.purposeTag,
-        verdict: step.expectedVerdict,
+        verdict: step.verdict,
         txBytes: step.txBytes,
         rxBytes: res.rx,
         diffByteIndices: step.diffByteIndices,
@@ -184,17 +183,17 @@ export function useMission() {
         nextState: res.nextState,
         statusName: res.statusName,
         hypothesisId: step.hypothesisId,
-        geminiReading: step.demoReading,
+        geminiReading: step.groundedReading,
         timestamp: new Date().toISOString(),
       });
       eng.chain = [...eng.chain, entry];
-      if (step.knowledgePatch) eng.knowledge = { ...eng.knowledge, ...step.knowledgePatch };
       const probe: Probe = {
-        id: step.stepNumber,
+        id: step.probeSeq,
         tx: bytesToHex(step.txBytes),
         rx: bytesToHex(res.rx),
         purpose: displayPurpose(step.purposeTag),
-        verdict: displayVerdict(step),
+        verdict: displayVerdict(step.verdict, step.refuteHypothesis?.id ?? step.hypothesisId),
+        reading: step.groundedReading,
         hash: entry.hash,
         previous: entry.prevHash,
         diff: step.diffByteIndices.length,
@@ -205,18 +204,13 @@ export function useMission() {
     } finally {
       busy.current = false;
     }
-  }, [probes]);
+  }, [probes, notify]);
 
   useEffect(() => {
     if (paused || phase !== 2) return;
-    if (probes.length >= Math.min(budget, planTotal)) {
-      setPaused(true);
-      notify("Probe budget spent. Halo is ready to audit.");
-      return;
-    }
     const t = setTimeout(addProbe, slow ? 2600 : 1400);
     return () => clearTimeout(t);
-  }, [paused, phase, probes, budget, planTotal, slow, addProbe, notify]);
+  }, [paused, phase, probes, slow, addProbe]);
 
   const lockTarget = useCallback(async () => {
     const eng = makeEngine(seed.trim() || "paper-crane", budget);
@@ -236,7 +230,7 @@ export function useMission() {
     setChainOk(null);
     setChallengeLog([]);
     setTargetHash(eng.spec.targetHash);
-    setPlanTotal(eng.plan.length);
+    setPlanTotal(budget);
     setChallengePresets(challengePresetsFor(eng.spec));
     setLocked(true);
     notify("Target compiled, sealed and fingerprinted. Source deleted.");
@@ -260,10 +254,10 @@ export function useMission() {
     setPaused(true);
     const eng = engineRef.current!;
     const ts = new Date().toISOString();
-    const replica = generateReplicaPython(eng.knowledge, seed.trim() || "paper-crane", eng.spec.targetHash);
+    const replica = generateReplicaPython(eng.planner.knowledge, seed.trim() || "paper-crane", eng.spec.targetHash);
     const head = eng.chain[eng.chain.length - 1]?.hash ?? "";
     const specMd = generateSpecMarkdown(
-      eng.knowledge,
+      eng.planner.knowledge,
       seed.trim() || "paper-crane",
       eng.spec.targetHash,
       head,
@@ -272,7 +266,7 @@ export function useMission() {
     const test = computePostCommitSeed(replica.hash, eng.spec.targetHash, ts);
     const entry = appendEvidenceEntry(eng.chain, {
       type: "FREEZE_COMMIT",
-      agent: "DOOM",
+      agent: "SUPERVISOR",
       summary: `Replica frozen after ${probes.length} probes. Post-commit seed derived.`,
       timestamp: ts,
     });
@@ -299,7 +293,7 @@ export function useMission() {
   const evaluate = useCallback(async () => {
     if (!frozen || evaluating) return;
     const eng = engineRef.current!;
-    const evaluator = new PostCommitEvaluator(eng.spec, eng.knowledge, hashes.test);
+    const evaluator = new PostCommitEvaluator(eng.spec, eng.planner.knowledge, hashes.test);
     setEvaluating(true);
     setProgress(0);
     setResults([]);
@@ -342,7 +336,7 @@ export function useMission() {
       }
       const eng = engineRef.current!;
       const target = new BlackBoxTarget(eng.spec);
-      const replica = new ReconstructedReplica(eng.knowledge);
+      const replica = new ReconstructedReplica(eng.planner.knowledge);
       const row = {
         input: bytesToHex(parsed.bytes),
         expected: bytesToHex(target.send(parsed.bytes).rx),
