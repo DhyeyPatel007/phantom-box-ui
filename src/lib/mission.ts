@@ -1,20 +1,86 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CharacterId, Mood } from "../components/Character";
+import { isHexFrame, type CaseResult, type Probe } from "./protocol";
+import { bytesToHex, parseHexString } from "../engine/crypto";
 import {
-  GROUND_TRUTH_SPEC,
-  REPLICA_SOURCE,
-  isHexFrame,
-  makeProbe,
-  protocol,
-  sessionFrame,
-  sha,
-  verifyChain,
-  type CaseResult,
-  type Probe,
-} from "./protocol";
+  BlackBoxTarget,
+  buildFrame,
+  formatGroundTruthSummary,
+  generateProtocolSpec,
+  OPCODES,
+  type ProtocolSpec,
+} from "../engine/protocol";
+import {
+  appendEvidenceEntry,
+  createGenesisEntry,
+  verifyHashChain,
+  type EvidenceEntry,
+} from "../engine/hashChain";
+import { buildDiscoveryPlan, type DiscoveryStepSpec } from "../engine/discoveryPlan";
+import {
+  createEmptyKnowledge,
+  generateReplicaPython,
+  generateSpecMarkdown,
+  ReconstructedReplica,
+  type DiscoveredKnowledge,
+} from "../engine/replica";
+import {
+  computePostCommitSeed,
+  PostCommitEvaluator,
+  TOTAL_EVAL_SESSIONS,
+} from "../engine/evaluator";
 
-export const TOTAL_CASES = 10000;
+export const TOTAL_CASES = TOTAL_EVAL_SESSIONS;
 export const SEED_PROBES = 37;
+
+type Engine = {
+  spec: ProtocolSpec;
+  target: BlackBoxTarget;
+  plan: DiscoveryStepSpec[];
+  chain: EvidenceEntry[];
+  knowledge: DiscoveredKnowledge;
+};
+
+function makeEngine(seedWord: string, budget: number): Engine {
+  const spec = generateProtocolSpec(seedWord);
+  return {
+    spec,
+    target: new BlackBoxTarget(spec),
+    plan: buildDiscoveryPlan(spec, budget),
+    chain: [createGenesisEntry(spec.targetHash, seedWord, new Date().toISOString())],
+    knowledge: createEmptyKnowledge(),
+  };
+}
+
+function challengePresetsFor(spec: ProtocolSpec): string[] {
+  return [
+    bytesToHex(buildFrame(spec, OPCODES.HELLO, [0x2a])),
+    bytesToHex(buildFrame(spec, OPCODES.EXEC, [0xde, 0xad, spec.triggerKey])),
+    bytesToHex(buildFrame(spec, OPCODES.RESET, [])),
+    "DE AD BE EF",
+  ];
+}
+
+const PURPOSE_RULES: [RegExp, string][] = [
+  [/CHECKSUM/, "Checksum isolation"],
+  [/TRIGGER|VAULT/, "Trigger discovery"],
+  [/LENGTH|BIT_FLIP/, "Boundary test"],
+  [/FRAMING|HANDSHAKE/, "Handshake"],
+];
+
+function displayPurpose(tag: string): string {
+  for (const [re, label] of PURPOSE_RULES) if (re.test(tag)) return label;
+  return "State transition";
+}
+
+function displayVerdict(step: DiscoveryStepSpec): Probe["verdict"] {
+  if (step.expectedVerdict === "REFUTED") {
+    const id = step.refuteHypothesis?.id ?? step.hypothesisId;
+    return id === "H3" ? "REFUTED H3" : "REFUTED H1";
+  }
+  if (step.expectedVerdict === "ERROR") return "REFUTED H1";
+  return "SUPPORTED";
+}
 
 export function useMission() {
   const [phase, setPhaseRaw] = useState(0);
@@ -56,7 +122,29 @@ export function useMission() {
   const [challengeLog, setChallengeLog] = useState<
     { input: string; expected: string; actual: string; n: number }[]
   >([]);
+  const [replicaSource, setReplicaSource] = useState("");
+  const [specSource, setSpecSource] = useState("");
+  const [groundTruth, setGroundTruth] = useState("");
+  const [baselinePass, setBaselinePass] = useState<number | null>(null);
+  const [failedCount, setFailedCount] = useState(0);
+  const [verdict, setVerdict] = useState<"PENDING" | "VERIFIED" | "NOT PROVEN">("PENDING");
+  const [challengePresets, setChallengePresets] = useState<string[]>([]);
+  const [planTotal, setPlanTotal] = useState(60);
   const busy = useRef(false);
+
+  const engineRef = useRef<Engine | null>(null);
+  if (engineRef.current === null) {
+    engineRef.current = makeEngine("paper-crane", 60);
+  }
+
+  // Initialise the default target (seed "paper-crane") so Connect can show
+  // its fingerprint before the user compiles their own in Briefing.
+  useEffect(() => {
+    const eng = engineRef.current!;
+    setTargetHash(eng.spec.targetHash);
+    setPlanTotal(eng.plan.length);
+    setChallengePresets(challengePresetsFor(eng.spec));
+  }, []);
 
   const notify = useCallback((text: string) => setToast({ text, n: Date.now() }), []);
   useEffect(() => {
@@ -71,37 +159,48 @@ export function useMission() {
     window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
   }, []);
 
-  // Pre-recorded replay: 37 genuine hash-chained probes against the local target.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      let previous = "GENESIS";
-      const rows: Probe[] = [];
-      for (let n = 1; n <= SEED_PROBES; n++) {
-        const p = await makeProbe(n, previous);
-        rows.push(p);
-        previous = p.hash;
-      }
-      const [replica, spec] = await Promise.all([sha(REPLICA_SOURCE), sha(GROUND_TRUTH_SPEC)]);
-      if (cancelled) return;
-      setProbes(rows);
-      setSelectedProbe(SEED_PROBES);
-      setHashes((h) => ({ ...h, replica, spec }));
-      setTargetHash(await sha(`phantom-target-v1:paper-crane`));
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const addProbe = useCallback(async () => {
+  const addProbe = useCallback(() => {
     if (busy.current) return;
+    const eng = engineRef.current!;
+    const step = eng.plan[probes.length];
+    if (!step) {
+      setPaused(true);
+      return;
+    }
     busy.current = true;
     try {
-      const last = probes.at(-1);
-      const p = await makeProbe((last?.id ?? 0) + 1, last?.hash ?? "GENESIS");
-      setProbes((rows) => [...rows, p]);
-      setSelectedProbe(p.id);
+      if (step.requiresReset) eng.target.reset();
+      const res = eng.target.send(step.txBytes);
+      const entry = appendEvidenceEntry(eng.chain, {
+        type: step.expectedVerdict === "REFUTED" ? "FALSIFICATION" : "PROBE",
+        agent: step.agentFocus.toUpperCase() as "THOR" | "TONY" | "REED",
+        summary: step.summary,
+        purposeTag: step.purposeTag,
+        verdict: step.expectedVerdict,
+        txBytes: step.txBytes,
+        rxBytes: res.rx,
+        diffByteIndices: step.diffByteIndices,
+        prevState: res.prevState,
+        nextState: res.nextState,
+        statusName: res.statusName,
+        hypothesisId: step.hypothesisId,
+        geminiReading: step.demoReading,
+        timestamp: new Date().toISOString(),
+      });
+      eng.chain = [...eng.chain, entry];
+      if (step.knowledgePatch) eng.knowledge = { ...eng.knowledge, ...step.knowledgePatch };
+      const probe: Probe = {
+        id: step.stepNumber,
+        tx: bytesToHex(step.txBytes),
+        rx: bytesToHex(res.rx),
+        purpose: displayPurpose(step.purposeTag),
+        verdict: displayVerdict(step),
+        hash: entry.hash,
+        previous: entry.prevHash,
+        diff: step.diffByteIndices.length,
+      };
+      setProbes((rows) => [...rows, probe]);
+      setSelectedProbe(probe.id);
       setChainOk(null);
     } finally {
       busy.current = false;
@@ -110,64 +209,124 @@ export function useMission() {
 
   useEffect(() => {
     if (paused || phase !== 2) return;
-    if (probes.length >= budget) {
+    if (probes.length >= Math.min(budget, planTotal)) {
       setPaused(true);
       notify("Probe budget spent. Halo is ready to audit.");
       return;
     }
     const t = setTimeout(addProbe, slow ? 2600 : 1400);
     return () => clearTimeout(t);
-  }, [paused, phase, probes, budget, slow, addProbe, notify]);
+  }, [paused, phase, probes, budget, planTotal, slow, addProbe, notify]);
 
   const lockTarget = useCallback(async () => {
-    const h = await sha(`phantom-target-v1:${seed.trim()}`);
-    setTargetHash(h);
+    const eng = makeEngine(seed.trim() || "paper-crane", budget);
+    engineRef.current = eng;
+    setProbes([]);
+    setSelectedProbe(null);
+    setFrozen(false);
+    setResults([]);
+    setProgress(0);
+    setBaselinePass(null);
+    setFailedCount(0);
+    setVerdict("PENDING");
+    setHashes({ replica: "", spec: "", test: "", ts: "" });
+    setReplicaSource("");
+    setSpecSource("");
+    setGroundTruth("");
+    setChainOk(null);
+    setChallengeLog([]);
+    setTargetHash(eng.spec.targetHash);
+    setPlanTotal(eng.plan.length);
+    setChallengePresets(challengePresetsFor(eng.spec));
     setLocked(true);
     notify("Target compiled, sealed and fingerprinted. Source deleted.");
-    return h;
-  }, [seed, notify]);
+    return eng.spec.targetHash;
+  }, [seed, budget, notify]);
 
   const runVerify = useCallback(async () => {
     setVerifying(true);
-    const r = await verifyChain(probes);
+    const eng = engineRef.current!;
+    const r = verifyHashChain(eng.chain);
     setVerifying(false);
-    setChainOk(r.ok);
+    setChainOk(r.valid);
     notify(
-      r.ok
-        ? `All ${r.at} SHA-256 links verified. Nothing was edited.`
-        : `Chain broken at probe #${r.at}.`,
+      r.valid
+        ? `All ${r.verifiedCount} SHA-256 links verified. Nothing was edited.`
+        : `Chain broken at probe #${r.brokenAtSeq ?? 0}.`,
     );
-  }, [probes, notify]);
+  }, [notify]);
 
   const freeze = useCallback(async () => {
     setPaused(true);
+    const eng = engineRef.current!;
     const ts = new Date().toISOString();
-    const test = await sha(`${hashes.replica}${targetHash}${ts}`);
-    setHashes((h) => ({ ...h, test, ts }));
+    const replica = generateReplicaPython(eng.knowledge, seed.trim() || "paper-crane", eng.spec.targetHash);
+    const head = eng.chain[eng.chain.length - 1]?.hash ?? "";
+    const specMd = generateSpecMarkdown(
+      eng.knowledge,
+      seed.trim() || "paper-crane",
+      eng.spec.targetHash,
+      head,
+      probes.length,
+    );
+    const test = computePostCommitSeed(replica.hash, eng.spec.targetHash, ts);
+    const entry = appendEvidenceEntry(eng.chain, {
+      type: "FREEZE_COMMIT",
+      agent: "DOOM",
+      summary: `Replica frozen after ${probes.length} probes. Post-commit seed derived.`,
+      timestamp: ts,
+    });
+    eng.chain = [...eng.chain, entry];
+    const gt = formatGroundTruthSummary(eng.spec);
+    setGroundTruth(
+      [
+        `Magic         ${gt.magicHex}`,
+        `Version       ${gt.versionHex}`,
+        `Checksum      ${gt.checksumFormula}`,
+        `Auth mask     ${gt.authMaskHex}`,
+        `Elevate key   ${gt.elevateKeyHex}`,
+        `Rare trigger  ${gt.rareTriggerHex}`,
+        `Vault sign.   ${gt.vaultSignatureHex}`,
+      ].join("\n"),
+    );
+    setReplicaSource(replica.code);
+    setSpecSource(specMd.markdown);
+    setHashes({ replica: replica.hash, spec: specMd.hash, test, ts });
     setFrozen(true);
     notify("replica.py frozen. Test seed derived after commitment.");
-  }, [hashes.replica, targetHash, notify]);
+  }, [seed, probes.length, notify]);
 
   const evaluate = useCallback(async () => {
     if (!frozen || evaluating) return;
+    const eng = engineRef.current!;
+    const evaluator = new PostCommitEvaluator(eng.spec, eng.knowledge, hashes.test);
     setEvaluating(true);
     setProgress(0);
     setResults([]);
-    const failures: CaseResult[] = [];
-    for (let batch = 0; batch < 100; batch++) {
-      for (let j = 0; j < 100; j++) {
-        const i = batch * 100 + j;
-        const input = sessionFrame(i, hashes.test);
-        const expected = protocol(input);
-        const actual = protocol(input, true);
-        if (expected !== actual) failures.push({ id: i + 1, input, expected, actual });
-      }
-      setProgress((batch + 1) * 100);
-      setResults([...failures]);
+    setFailedCount(0);
+    let summary = evaluator.stepBatch(0);
+    while (!evaluator.isComplete()) {
+      summary = evaluator.stepBatch(200);
+      setProgress(summary.completed);
+      setFailedCount(summary.phantomFailed);
+      setResults(
+        summary.phantomFailures.map((f) => ({
+          id: f.sessionId + 1,
+          input: f.txHex,
+          expected: f.expectedRxHex,
+          actual: f.replicaRxHex,
+          label: f.label,
+          reason: f.reason,
+        })),
+      );
       await new Promise((r) => setTimeout(r, slow ? 40 : 16));
     }
+    setBaselinePass(summary.baselinePassed);
+    setVerdict(summary.verdict);
     setEvaluating(false);
-    notify(`10,000 unseen sessions evaluated. ${failures.length} mismatches kept in full view.`);
+    notify(
+      `10,000 unseen sessions evaluated. ${summary.phantomFailed} mismatches kept in full view.`,
+    );
   }, [frozen, evaluating, hashes.test, slow, notify]);
 
   const challenge = useCallback(
@@ -176,10 +335,18 @@ export function useMission() {
         notify("Use space-separated hex bytes, e.g. 50 42 04 03 01 9A");
         return null;
       }
+      const parsed = parseHexString(input.trim());
+      if (!parsed.ok) {
+        notify("Use space-separated hex bytes, e.g. 50 42 04 03 01 9A");
+        return null;
+      }
+      const eng = engineRef.current!;
+      const target = new BlackBoxTarget(eng.spec);
+      const replica = new ReconstructedReplica(eng.knowledge);
       const row = {
-        input: input.trim().toUpperCase(),
-        expected: protocol(input),
-        actual: protocol(input, true),
+        input: bytesToHex(parsed.bytes),
+        expected: bytesToHex(target.send(parsed.bytes).rx),
+        actual: bytesToHex(replica.predict(parsed.bytes).rx),
         n: Date.now(),
       };
       setChallengeLog((log) => [row, ...log].slice(0, 6));
@@ -262,6 +429,14 @@ export function useMission() {
     challengeLog,
     moods,
     latest,
+    replicaSource,
+    specSource,
+    groundTruth,
+    baselinePass,
+    failedCount,
+    verdict,
+    challengePresets,
+    planTotal,
   };
 }
 

@@ -5,8 +5,7 @@ import { LiquidButton, LiquidSurface, SendButton } from "../components/Chrome";
 import { CountUp } from "../components/fx";
 import { HexBytes, Icon, Panel, PanelHead, Tag, Toggle } from "../components/ui";
 import { ScreenHead } from "./Briefing";
-import { BASELINE_PASS } from "./Freeze";
-import { GROUND_TRUTH_SPEC, REPLICA_SOURCE, download } from "../lib/protocol";
+import { download } from "../lib/protocol";
 
 function wilson(pass: number, n: number) {
   if (!n) return [0, 0];
@@ -20,9 +19,9 @@ function wilson(pass: number, n: number) {
 
 export function Verdict({ m }: { m: Mission }) {
   const [reveal, setReveal] = useState(false);
-  const [input, setInput] = useState("50 42 02 00 FF 93");
+  const [input, setInput] = useState(m.challengePresets[0] ?? "");
   const [scrub, setScrub] = useState(m.probes.length || 1);
-  const pass = TOTAL_CASES - m.results.length;
+  const pass = TOTAL_CASES - m.failedCount;
   const [lo, hi] = wilson(pass, TOTAL_CASES);
   const scrubbed = m.probes[Math.min(scrub, m.probes.length) - 1];
 
@@ -72,7 +71,7 @@ export function Verdict({ m }: { m: Mission }) {
           <Panel className="score" label="Evaluation result">
             <div className="score-top">
               <span className="stamp">
-                <Icon name="shield" size={18} /> VERIFIED
+                <Icon name="shield" size={18} /> {m.verdict}
                 <small>issued by the independent local evaluator — not by the crew</small>
               </span>
             </div>
@@ -94,13 +93,13 @@ export function Verdict({ m }: { m: Mission }) {
                 </span>
                 <code>{pass.toLocaleString()}</code>
               </div>
-              {m.baseline && (
+              {m.baseline && m.baselinePass != null && (
                 <div className="score-bar base">
                   <span>Vanilla Gemini*</span>
                   <span className="score-track">
-                    <i style={{ "--w": BASELINE_PASS / TOTAL_CASES } as CSSProperties} />
+                    <i style={{ "--w": m.baselinePass / TOTAL_CASES } as CSSProperties} />
                   </span>
-                  <code>{BASELINE_PASS.toLocaleString()}</code>
+                  <code>{m.baselinePass.toLocaleString()}</code>
                 </div>
               )}
             </div>
@@ -108,22 +107,22 @@ export function Verdict({ m }: { m: Mission }) {
               <Icon name="check" size={12} /> Matched conditions: same model family, same probe
               budget, same held-out tests.
               {m.baseline &&
-                " *Baseline is the recorded Session 004 run, not re-executed in this browser."}
+                " *Baseline is a vanilla-model replica scored by the same evaluator on the same sessions."}
             </p>
           </Panel>
 
           <Panel className="failures" label="Failures">
             <PanelHead
               index="02"
-              title={`The ${m.results.length} failures — nothing hidden`}
-              aside={<Tag tone="red">{m.results.length} cases</Tag>}
+              title={`The ${m.failedCount} failures — nothing hidden`}
+              aside={<Tag tone="red">{m.failedCount} cases</Tag>}
             />
             <div className="failure-list">
               {m.results.map((r) => (
                 <button key={r.id} type="button" onClick={() => m.setSelectedCase(r.id)}>
                   <i />
                   <code>#{r.id.toLocaleString()}</code>
-                  <span>Rare trigger · value 0xFF</span>
+                  <span>{r.label}</span>
                   <span className="failure-open">
                     Diff <Icon name="arrowUpRight" size={11} />
                   </span>
@@ -162,19 +161,33 @@ export function Verdict({ m }: { m: Mission }) {
               </div>
               <div className="vault-copy">
                 <span className="overline">Ground truth</span>
-                <h3>
-                  Close. <em className="serif">Not perfect.</em>
-                </h3>
-                <p>
-                  18 sessions hit an unmodelled trigger: value 0xFF forces state 3. All visible, all
-                  reproducible.
-                </p>
+                {m.results.length === 0 ? (
+                  <>
+                    <h3>
+                      Exact. <em className="serif">Every byte.</em>
+                    </h3>
+                    <p>
+                      All 10,000 held-out sessions matched the frozen replica — including every
+                      rare-trigger session. Nothing hidden, everything reproducible.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h3>
+                      Close. <em className="serif">Not perfect.</em>
+                    </h3>
+                    <p>
+                      {m.failedCount} sessions diverged from the sealed target. First
+                      divergence: {m.results[0].reason} All visible, all reproducible.
+                    </p>
+                  </>
+                )}
               </div>
             </div>
             <div className="vault-toggle">
               <Toggle on={reveal} onChange={setReveal} label="Reveal ground-truth protocol" />
             </div>
-            {reveal && <pre className="spec">{GROUND_TRUTH_SPEC}</pre>}
+            {reveal && <pre className="spec">{m.groundTruth}</pre>}
           </Panel>
 
           <Panel className="challenge" label="Live challenge">
@@ -201,7 +214,7 @@ export function Verdict({ m }: { m: Mission }) {
                 <SendButton scale={0.18} onSend={() => m.challenge(input)} />
               </div>
               <div className="presets">
-                {["50 42 04 03 01 9A", "50 42 02 00 FF 93", "50 42 01 00 00 00", "DE AD BE EF"].map(
+                {m.challengePresets.map(
                   (p) => (
                     <button key={p} type="button" onClick={() => setInput(p)}>
                       {p}
@@ -269,14 +282,14 @@ export function Verdict({ m }: { m: Mission }) {
             <button
               type="button"
               className="soft-btn"
-              onClick={() => download("replica.py", REPLICA_SOURCE)}
+              onClick={() => download("replica.py", m.replicaSource)}
             >
               <Icon name="download" size={14} /> replica.py
             </button>
             <button
               type="button"
               className="soft-btn"
-              onClick={() => download("spec.md", GROUND_TRUTH_SPEC)}
+              onClick={() => download("spec.md", m.specSource)}
             >
               <Icon name="download" size={14} /> spec.md
             </button>
@@ -287,7 +300,7 @@ export function Verdict({ m }: { m: Mission }) {
                   "phantom-evidence.json",
                   JSON.stringify(
                     {
-                      mode: "local-simulation",
+                      mode: "phantom-engine",
                       model: m.model,
                       target: m.targetHash,
                       hashes: m.hashes,

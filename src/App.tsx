@@ -11,9 +11,7 @@ import { Briefing } from "./screens/Briefing";
 import { Run } from "./screens/Run";
 import { Freeze } from "./screens/Freeze";
 import { Verdict } from "./screens/Verdict";
-import { protocol, sessionFrame } from "./lib/protocol";
-
-type DockKey = "gemini" | "claude" | "openai";
+type DockKey = "gemini" | "claude" | "openai" | "open";
 
 export default function App() {
   const m = useMission();
@@ -35,8 +33,8 @@ export default function App() {
     };
   }, [settings]);
 
-  const caseInput = m.selectedCase ? sessionFrame(m.selectedCase - 1, m.hashes.test) : "";
   const caseFail = m.results.find((r) => r.id === m.selectedCase);
+  const caseInput = caseFail?.input ?? "";
   const head = m.latest?.hash;
 
   return (
@@ -194,13 +192,13 @@ export default function App() {
               </div>
               <div>
                 <span>EXPECTED</span>
-                <HexBytes value={caseFail?.expected ?? protocol(caseInput)} />
+                <HexBytes value={caseFail?.expected ?? ""} />
               </div>
               <div>
                 <span>REPLICA</span>
                 <HexBytes
-                  value={caseFail?.actual ?? protocol(caseInput, true)}
-                  compare={caseFail?.expected ?? protocol(caseInput)}
+                  value={caseFail?.actual ?? ""}
+                  compare={caseFail?.expected ?? ""}
                 />
               </div>
             </div>

@@ -6,8 +6,6 @@ import { Scramble } from "../components/fx";
 import { CopyChip, Icon, Panel, PanelHead, Tag } from "../components/ui";
 import { ScreenHead } from "./Briefing";
 
-export const BASELINE_PASS = 6140;
-
 function Matrix({ m }: { m: Mission }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [tip, setTip] = useState<{ x: number; y: number; i: number } | null>(null);
@@ -66,7 +64,7 @@ function Matrix({ m }: { m: Mission }) {
         ref={ref}
         className="matrix"
         role="img"
-        aria-label={`Held-out outcome matrix: ${m.progress.toLocaleString()} of 10,000 evaluated, ${m.results.length} mismatches`}
+        aria-label={`Held-out outcome matrix: ${m.progress.toLocaleString()} of 10,000 evaluated, ${m.failedCount} mismatches`}
         onPointerMove={(e) => setTip(locate(e))}
         onPointerLeave={() => setTip(null)}
         onClick={(e) => {
@@ -100,7 +98,7 @@ export function Freeze({ m }: { m: Mission }) {
     ["All hypotheses consistent", "H1 and H3 refuted with linked evidence (#034, #036)"],
     ["100% replay match", "replica.py reproduces every logged RX byte-for-byte"],
   ];
-  const pass = m.progress - m.results.length;
+  const pass = m.progress - m.failedCount;
   return (
     <div className="screen">
       <ScreenHead
@@ -211,7 +209,7 @@ export function Freeze({ m }: { m: Mission }) {
               </div>
               <div>
                 <span className="overline">Mismatches kept</span>
-                <strong className="tabular red">{m.progress ? m.results.length : "—"}</strong>
+                <strong className="tabular red">{m.progress ? m.failedCount : "—"}</strong>
               </div>
               <div>
                 <span className="overline">Evaluated</span>
@@ -230,14 +228,24 @@ export function Freeze({ m }: { m: Mission }) {
                 <div className="eval-bar eval-bar-base">
                   <span>Vanilla Gemini*</span>
                   <span className="eval-track">
-                    <i style={{ width: m.done ? `${(BASELINE_PASS / TOTAL_CASES) * 100}%` : 0 }} />
+                    <i
+                      style={{
+                        width:
+                          m.done && m.baselinePass != null
+                            ? `${(m.baselinePass / TOTAL_CASES) * 100}%`
+                            : 0,
+                      }}
+                    />
                   </span>
-                  <code>{m.done ? BASELINE_PASS.toLocaleString() : "—"}</code>
+                  <code>
+                    {m.done && m.baselinePass != null ? m.baselinePass.toLocaleString() : "—"}
+                  </code>
                 </div>
               )}
               {m.baseline && (
                 <p className="footnote">
-                  * Recorded baseline from Session 004, shown for comparison — not re-run live here.
+                  * Vanilla-model baseline, scored by the same evaluator on the same 10,000
+                  sessions.
                 </p>
               )}
             </div>
