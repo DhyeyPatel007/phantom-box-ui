@@ -209,57 +209,99 @@ export async function analyzeProtocolWithGemini(
   prompt: string
 ): Promise<{ text: string; latencyMs: number; tokensUsed: number }> {
   const trimmed = apiKey.trim();
-  const start = performance.now();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(trimmed)}`;
 
-  let resp: Response;
-  try {
-    resp = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [
-            {
-              text: 'You are Reed (Employee 2 — ANALYST) in PHANTOM-BOX. Summarize ONLY the provided logged TX/RX hex bytes, status codes, and state transitions in 1-2 crisp sentences (max 38 words). Never invent percentages, confidence scores, formulas, or unseen hex bytes. For any fact not in the logged evidence, write UNKNOWN.',
-            },
-          ],
-        },
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 96, temperature: 0.1 },
-      }),
-    });
-  } catch (err) {
-    throw new ProviderApiError(
-      0,
-      'NETWORK_ERROR',
-      err instanceof Error ? err.message : 'Network failure contacting Gemini API.'
-    );
-  }
+  const maxAttempts = 3;
+  let lastError: ProviderApiError | null = null;
 
-  const latencyMs = Math.max(1, Math.round(performance.now() - start));
-
-  if (!resp.ok) {
-    let detail = `HTTP ${resp.status}`;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const start = performance.now();
+    let resp: Response;
     try {
-      const body = await resp.json();
-      detail = body?.error?.message ?? detail;
-    } catch {
-      // ignore
+      resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [
+              {
+                text: 'You are Reed (Employee 2 — ANALYST) in PHANTOM-BOX. Summarize ONLY the provided logged TX/RX hex bytes, status codes, and state transitions in 1-2 crisp sentences (max 38 words). Never invent percentages, confidence scores, formulas, or unseen hex bytes. For any fact not in the logged evidence, write UNKNOWN.',
+              },
+            ],
+          },
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { maxOutputTokens: 1024, temperature: 0.1 },
+        }),
+      });
+    } catch (err) {
+      lastError = new ProviderApiError(
+        0,
+        'NETWORK_ERROR',
+        err instanceof Error ? err.message : 'Network failure contacting Gemini API.'
+      );
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 700 * attempt));
+        continue;
+      }
+      throw lastError;
     }
-    throw new ProviderApiError(
-      resp.status,
-      resp.status === 429 ? 'RATE_LIMIT' : resp.status >= 500 ? 'SERVER_ERROR' : 'API_ERROR',
-      detail
-    );
+
+    const latencyMs = Math.max(1, Math.round(performance.now() - start));
+
+    if (!resp.ok) {
+      let detail = `HTTP ${resp.status}`;
+      try {
+        const body = await resp.json();
+        detail = body?.error?.message ?? detail;
+      } catch {
+        // ignore
+      }
+      const err = new ProviderApiError(
+        resp.status,
+        resp.status === 429
+          ? 'RATE_LIMIT'
+          : resp.status === 400 || resp.status === 401 || resp.status === 403
+          ? 'INVALID_KEY'
+          : resp.status >= 500
+          ? 'SERVER_ERROR'
+          : 'API_ERROR',
+        detail
+      );
+      if (resp.status >= 500 && attempt < maxAttempts) {
+        lastError = err;
+        await new Promise((r) => setTimeout(r, 700 * attempt));
+        continue;
+      }
+      throw err;
+    }
+
+    const data = await resp.json();
+    const parts: Array<{ text?: string; thought?: boolean }> =
+      data?.candidates?.[0]?.content?.parts ?? [];
+    const text = parts
+      .filter((p) => !p.thought && typeof p.text === 'string' && p.text.trim().length > 0)
+      .map((p) => p.text!.trim())
+      .join(' ')
+      .trim();
+
+    if (!text) {
+      lastError = new ProviderApiError(
+        502,
+        'EMPTY_RESPONSE',
+        `Gemini returned an empty response (finishReason=${data?.candidates?.[0]?.finishReason ?? 'UNKNOWN'}).`
+      );
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 500 * attempt));
+        continue;
+      }
+      throw lastError;
+    }
+
+    const tokensUsed: number =
+      data?.usageMetadata?.totalTokenCount ?? Math.max(24, Math.round((prompt.length + text.length) / 4));
+
+    return { text, latencyMs, tokensUsed };
   }
 
-  const data = await resp.json();
-  const text: string =
-    data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ||
-    'Observed frame structure aligns with active hypothesis; proceeding to next probe.';
-  const tokensUsed: number =
-    data?.usageMetadata?.totalTokenCount ?? Math.max(24, Math.round((prompt.length + text.length) / 4));
-
-  return { text, latencyMs, tokensUsed };
+  throw lastError ?? new ProviderApiError(500, 'API_ERROR', 'Gemini API call failed.');
 }

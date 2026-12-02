@@ -17,6 +17,185 @@ function wilson(pass: number, n: number) {
   return [c - h, c + h];
 }
 
+function RealVerdict({ m }: { m: Mission }) {
+  const sc = m.refereeScorecard;
+  if (!sc)
+    return (
+      <div className="screen">
+        <ScreenHead
+          step="Step 05 · Verdict"
+          title="The referee"
+          accent="hasn’t spoken yet."
+          sub="No score is shown until the referee has replayed every task against the real device on fresh connections."
+        />
+        <Panel className="verdict-empty" label="Awaiting referee">
+          {!m.skeptic && (
+            <div className="verdict-empty-crew">
+              {ACTIVE_CREW.map((id) => (
+                <Character key={id} id={id} size={96} mood="thinking" />
+              ))}
+            </div>
+          )}
+          <p>
+            {m.frozen
+              ? "The client is frozen, but the referee has not finished."
+              : "The client is not frozen yet — freeze runs the referee."}
+          </p>
+          <LiquidButton
+            size={15}
+            onClick={() => m.setPhase(3)}
+            icon={<Icon name="arrow" size={15} />}
+          >
+            Go to freeze &amp; referee
+          </LiquidButton>
+        </Panel>
+      </div>
+    );
+
+  return (
+    <div className="screen">
+      <ScreenHead
+        step="Step 05 · Verdict"
+        title="The referee"
+        accent="has the final word."
+        sub="A verifiable result against a real device — including every task that did not pass."
+      />
+      <div className="grid-2 verdict-grid">
+        <div className="stack">
+          <Panel className="score" label="Referee result">
+            <div className="score-top">
+              <span className="stamp">
+                <Icon name="shield" size={18} /> {sc.verdict}
+                <small>
+                  issued by the real-device referee — fresh TCP connection per task, not by the
+                  crew
+                </small>
+              </span>
+            </div>
+            <div className="score-hero">
+              <span className="score-num chrome-text">
+                <CountUp value={sc.passedCount} duration={1200} />
+              </span>
+              <span className="score-of">/ {sc.totalCount} tasks</span>
+            </div>
+            <p className="score-ci tabular">
+              {sc.passRate.toFixed(2)}% of referee tasks passed · target {sc.targetHost}:
+              {sc.targetPort} · evaluated {new Date(sc.evaluatedAt).toLocaleString()}
+            </p>
+            <p className="fairness">
+              <Icon name="check" size={12} /> Every check ran on a brand-new connection through
+              the local bridge. Uncommitted or malformed frames fail automatically — no
+              synthesized passes.
+            </p>
+          </Panel>
+
+          {!m.skeptic && (
+            <div className="celebrate">
+              {ACTIVE_CREW.map((id, i) => (
+                <div key={id} className="celebrate-item" style={{ "--i": i } as CSSProperties}>
+                  <Character id={id} size={104} mood={m.moods[id]} />
+                  <span>{CREW[id].name}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="stack">
+          <Panel className="failures" label="Referee tasks">
+            <PanelHead
+              index="02"
+              title={`All ${sc.totalCount} tasks — nothing hidden`}
+              aside={
+                <Tag tone={sc.passedCount === sc.totalCount ? "lime" : "red"}>
+                  {sc.passedCount}/{sc.totalCount} passed
+                </Tag>
+              }
+            />
+            <div className="failure-list">
+              {sc.tasks.map((r) => (
+                <button key={r.taskId} type="button" onClick={() => m.notify(r.note)}>
+                  <i />
+                  <code>{r.taskId}</code>
+                  <span>
+                    {r.label} — {r.passed ? "PASS" : "FAIL"}
+                  </span>
+                  <span className="failure-open">
+                    Detail <Icon name="arrowUpRight" size={11} />
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="challenge-log">
+              {sc.tasks.map((r) => (
+                <div key={r.taskId} className="challenge-row" data-match={r.passed || undefined}>
+                  <div className="cr-line">
+                    <span>FRAME</span>
+                    <HexBytes value={r.committedFrameHex ?? ""} />
+                  </div>
+                  <div className="cr-line">
+                    <span>DEVICE</span>
+                    <HexBytes value={r.responseHex ?? ""} />
+                  </div>
+                  {r.verifyResponseHex && (
+                    <div className="cr-line">
+                      <span>VERIFY</span>
+                      <HexBytes value={r.verifyResponseHex} />
+                    </div>
+                  )}
+                  <p className="muted">{r.note}</p>
+                  <Tag tone={r.passed ? "lime" : "red"}>{r.passed ? "✓ PASS" : "✕ FAIL"}</Tag>
+                </div>
+              ))}
+            </div>
+          </Panel>
+
+          <div className="exports">
+            <button
+              type="button"
+              className="soft-btn"
+              onClick={() => download("replica.py", m.replicaSource)}
+            >
+              <Icon name="download" size={14} /> replica.py
+            </button>
+            <button
+              type="button"
+              className="soft-btn"
+              onClick={() => download("spec.md", m.specSource)}
+            >
+              <Icon name="download" size={14} /> spec.md
+            </button>
+            <LiquidButton
+              size={14}
+              onClick={() =>
+                download(
+                  "phantom-evidence.json",
+                  JSON.stringify(
+                    {
+                      mode: "real-device",
+                      model: m.realModelId,
+                      target: m.targetHash,
+                      device: `${sc.targetHost}:${sc.targetPort}`,
+                      hashes: m.hashes,
+                      probes: m.probes,
+                      referee: sc,
+                    },
+                    null,
+                    2,
+                  ),
+                )
+              }
+              icon={<Icon name="download" size={14} />}
+            >
+              Evidence bundle
+            </LiquidButton>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Verdict({ m }: { m: Mission }) {
   const [reveal, setReveal] = useState(false);
   const [input, setInput] = useState(m.challengePresets[0] ?? "");
@@ -24,6 +203,8 @@ export function Verdict({ m }: { m: Mission }) {
   const pass = TOTAL_CASES - m.failedCount;
   const [lo, hi] = wilson(pass, TOTAL_CASES);
   const scrubbed = m.probes[Math.min(scrub, m.probes.length) - 1];
+
+  if (m.targetMode === "real") return <RealVerdict m={m} />;
 
   if (!m.done)
     return (

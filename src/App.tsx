@@ -89,11 +89,13 @@ export default function App() {
           </span>
           <span className="replay-pill hide-sm">
             <i />{" "}
-            {m.liveActive
-              ? `LIVE · ${m.liveRealId}`
-              : m.liveArmed
-                ? "LIVE ARMED · MODEL DRIVES"
-                : "DEMO ENGINE · BUILT-IN"}
+            {m.targetMode === "real"
+              ? "REAL DEVICE · BRIDGE"
+              : m.liveActive
+                ? `LIVE · ${m.liveRealId}`
+                : m.liveArmed
+                  ? "LIVE ARMED · MODEL DRIVES"
+                  : "DEMO ENGINE · BUILT-IN"}
           </span>
           <div className="settings" ref={settingsRef}>
             <button
@@ -119,7 +121,13 @@ export default function App() {
                 <div className="settings-status">
                   <span>HINTS · 0 locked</span>
                   <span>
-                    {m.liveActive ? "LIVE MODEL RUN" : m.liveArmed ? "LIVE ARMED" : "DEMO ENGINE"}
+                    {m.targetMode === "real"
+                      ? "REAL DEVICE RUN"
+                      : m.liveActive
+                        ? "LIVE MODEL RUN"
+                        : m.liveArmed
+                          ? "LIVE ARMED"
+                          : "DEMO ENGINE"}
                   </span>
                 </div>
               </div>

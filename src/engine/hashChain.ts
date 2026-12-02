@@ -1,7 +1,13 @@
 /**
  * Cryptographic SHA-256 Hash-Chained Evidence Log.
- * Every probe, hypothesis, falsification, model switch, freeze commit, and abort
- * links immutably back to the GENESIS block.
+ * Every probe, hypothesis, falsification, model switch, connection recovery,
+ * freeze commit, and abort links immutably back to the GENESIS block.
+ *
+ * REA 2.0 Evidence Discipline:
+ *  - Live and real-target entries carry stable REA-style Evidence IDs (EV-0000, EV-0001, ...).
+ *  - Hypotheses/claims cite supporting Evidence IDs (citedEvidenceIds); uncited claims stay UNKNOWN.
+ *  - Runtime observation probes record single-variable experiment fields (variableChanged,
+ *    expected, observed, diffSummary) sealed directly into the SHA-256 hash chain.
  */
 
 import { sha256 } from './crypto';
@@ -14,6 +20,7 @@ export type EvidenceEventType =
   | 'FALSIFICATION'
   | 'STATE_DISCOVERY'
   | 'MODEL_SWITCH'
+  | 'RECOVERY'
   | 'FREEZE_COMMIT'
   | 'ABORT';
 
@@ -21,8 +28,16 @@ export type ProbeVerdict = 'SUPPORTED' | 'REFUTED' | 'DISCOVERY' | 'ERROR' | 'NE
 
 export type EvidenceAgent = 'SYSTEM' | 'SUPERVISOR' | 'PROBER' | 'ANALYST' | 'EVALUATOR';
 
+export interface ObservationRecord {
+  variableChanged: string;
+  expected: string;
+  observed: string;
+  diffSummary?: string;
+}
+
 export interface EvidenceEntry {
   seq: number;
+  evidenceId?: string;
   timestamp: string;
   type: EvidenceEventType;
   agent: EvidenceAgent;
@@ -36,6 +51,8 @@ export interface EvidenceEntry {
   nextState?: FsmState;
   statusName?: string;
   hypothesisId?: string;
+  citedEvidenceIds?: string[];
+  observation?: ObservationRecord;
   geminiReading?: string;
   meta?: Record<string, string | number | boolean>;
   prevHash: string;
@@ -49,8 +66,12 @@ export interface ChainVerificationResult {
   brokenAtSeq?: number;
 }
 
+export function formatEvidenceId(seq: number): string {
+  return `EV-${String(Math.max(0, Math.floor(seq))).padStart(4, '0')}`;
+}
+
 function canonicalPayload(entry: Omit<EvidenceEntry, 'hash'>): string {
-  return JSON.stringify({
+  const payload: Record<string, unknown> = {
     seq: entry.seq,
     timestamp: entry.timestamp,
     type: entry.type,
@@ -66,7 +87,17 @@ function canonicalPayload(entry: Omit<EvidenceEntry, 'hash'>): string {
     hypothesisId: entry.hypothesisId ?? null,
     meta: entry.meta ?? null,
     prevHash: entry.prevHash,
-  });
+  };
+  if (entry.evidenceId !== undefined) {
+    payload.evidenceId = entry.evidenceId;
+  }
+  if (entry.citedEvidenceIds !== undefined) {
+    payload.citedEvidenceIds = entry.citedEvidenceIds;
+  }
+  if (entry.observation !== undefined) {
+    payload.observation = entry.observation;
+  }
+  return JSON.stringify(payload);
 }
 
 export function createGenesisEntry(targetHash: string, seedWord: string, timestamp?: string): EvidenceEntry {
@@ -100,6 +131,7 @@ export function appendEvidenceEntry(
   const ts = input.timestamp ?? new Date().toISOString();
   const base: Omit<EvidenceEntry, 'hash'> = {
     seq,
+    evidenceId: input.evidenceId,
     timestamp: ts,
     type: input.type,
     agent: input.agent,
@@ -113,6 +145,8 @@ export function appendEvidenceEntry(
     nextState: input.nextState,
     statusName: input.statusName,
     hypothesisId: input.hypothesisId,
+    citedEvidenceIds: input.citedEvidenceIds,
+    observation: input.observation,
     geminiReading: input.geminiReading,
     meta: input.meta,
     prevHash,

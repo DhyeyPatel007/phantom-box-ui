@@ -98,7 +98,11 @@ function Arena({ m }: { m: Mission }) {
           type="button"
           className="blackbox"
           onClick={() =>
-            m.notify("Sealed target · localhost:9090 · local simulation. No source access.")
+            m.notify(
+              m.targetMode === "real"
+                ? `Real device · ${m.deviceHost}:${m.devicePort} via local bridge ${m.bridgeUrl}. No source access.`
+                : "Sealed target · localhost:9090 · local simulation. No source access.",
+            )
           }
         >
           <span className="bb-top" />
@@ -108,7 +112,9 @@ function Arena({ m }: { m: Mission }) {
             <span className="bb-front-ui">
               <Icon name="lock" size={22} />
               <strong>BLACK BOX</strong>
-              <small>TCP :9090</small>
+              <small>
+                {m.targetMode === "real" ? `TCP :${m.devicePort}` : "TCP :9090"}
+              </small>
             </span>
           </span>
           <span className="bb-pulse" key={p?.id} />
@@ -493,7 +499,19 @@ export function Run({ m }: { m: Mission }) {
           </LiquidButton>
         }
       />
-      {m.liveError ? (
+      {m.targetMode === "real" ? (
+        m.realError ? (
+          <p className="trust-line">
+            <Icon name="x" size={13} /> Real-device run stopped: {m.realError}
+          </p>
+        ) : (
+          <p className="trust-line">
+            <Icon name="bolt" size={13} /> REAL DEVICE — {m.realModelId} is probing{" "}
+            {m.deviceHost}:{m.devicePort} itself, live through your local bridge ({m.bridgeUrl}).
+            Evidence entries carry EV-XXXX IDs.
+          </p>
+        )
+      ) : m.liveError ? (
         <p className="trust-line">
           <Icon name="x" size={13} /> Live run stopped: {m.liveError}
         </p>

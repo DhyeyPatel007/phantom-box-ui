@@ -4,6 +4,10 @@ import { ACTIVE_CREW, Character, CREW } from "../components/Character";
 import { SendButton } from "../components/Chrome";
 import { Reveal, Scramble } from "../components/fx";
 import { Icon, Panel, PanelHead, Tag, Toggle } from "../components/ui";
+import {
+  DEFAULT_MODBUS_REFEREE_TASKS,
+  type RefereeTaskDefinition,
+} from "../engine/realReferee";
 
 const SEEDS = [
   "paper-crane",
@@ -45,6 +49,27 @@ export function ScreenHead({
 
 export function Briefing({ m }: { m: Mission }) {
   const pct = ((m.budget - 20) / 130) * 100;
+  const real = m.targetMode === "real";
+  const updateTask = (i: number, patch: Partial<RefereeTaskDefinition>) =>
+    m.setRefereeTasks(m.refereeTasks.map((t, j) => (j === i ? { ...t, ...patch } : t)));
+  const removeTask = (i: number) =>
+    m.setRefereeTasks(m.refereeTasks.filter((_, j) => j !== i));
+  const addTask = () =>
+    m.setRefereeTasks([
+      ...m.refereeTasks,
+      {
+        id: `custom_${m.refereeTasks.length + 1}`,
+        label: "Custom task",
+        promptGoal: "a frame that reads a value from the device",
+        check: {
+          target: "response",
+          minBytes: 1,
+          description: "any response received (len >= 1)",
+        },
+      },
+    ]);
+  const resetTasks = () =>
+    m.setRefereeTasks(JSON.parse(JSON.stringify(DEFAULT_MODBUS_REFEREE_TASKS)));
   return (
     <div className="screen">
       <ScreenHead
@@ -61,6 +86,172 @@ export function Briefing({ m }: { m: Mission }) {
             aside={<Tag tone="lime">Editable until sealed</Tag>}
           />
           <div className="brief-body">
+            <div className="field">
+              <span className="field-label">Target type</span>
+              <span className="field-row">
+                <button
+                  type="button"
+                  className={real ? "text-btn" : "soft-btn soft-btn-sm"}
+                  disabled={m.locked}
+                  onClick={() => m.setTargetMode("generated")}
+                >
+                  Generated Protocol
+                </button>
+                <button
+                  type="button"
+                  className={real ? "soft-btn soft-btn-sm" : "text-btn"}
+                  disabled={m.locked}
+                  onClick={() => m.setTargetMode("real")}
+                >
+                  Real Device (Bridge)
+                </button>
+              </span>
+              <span className="field-hint">
+                {real
+                  ? "A live Gemini model probes a real TCP device through the local bridge. No demo fallback exists in this mode."
+                  : "A fresh protocol is generated in this tab from the seed word and probed by the crew."}
+              </span>
+            </div>
+
+            {real ? (
+              <>
+                <label className="field">
+                  <span className="field-label">Bridge WebSocket URL</span>
+                  <span className="input-wrap">
+                    <Icon name="terminal" size={14} />
+                    <input
+                      value={m.bridgeUrl}
+                      disabled={m.locked}
+                      onChange={(e) => m.setBridgeUrl(e.target.value)}
+                      spellCheck={false}
+                    />
+                  </span>
+                </label>
+                <div className="field">
+                  <span className="field-row">
+                    <span className="field-label">Device host</span>
+                    <span className="field-label">Device port</span>
+                  </span>
+                  <span className="field-row">
+                    <span className="input-wrap">
+                      <input
+                        value={m.deviceHost}
+                        disabled={m.locked}
+                        onChange={(e) => m.setDeviceHost(e.target.value)}
+                        spellCheck={false}
+                        aria-label="Device host"
+                      />
+                    </span>
+                    <span className="input-wrap">
+                      <input
+                        value={m.devicePort === 0 ? "" : String(m.devicePort)}
+                        disabled={m.locked}
+                        inputMode="numeric"
+                        onChange={(e) => {
+                          const v = parseInt(e.target.value, 10);
+                          m.setDevicePort(Number.isFinite(v) ? v : 0);
+                        }}
+                        spellCheck={false}
+                        aria-label="Device port"
+                      />
+                    </span>
+                  </span>
+                </div>
+                <div className="field">
+                  <button
+                    type="button"
+                    className="soft-btn"
+                    onClick={m.testBridge}
+                    disabled={m.bridgeTest.status === "testing"}
+                  >
+                    <Icon name="shield" size={15} />{" "}
+                    {m.bridgeTest.status === "testing" ? "Testing bridge…" : "Test Bridge"}
+                  </button>
+                  {m.bridgeTest.message && (
+                    <p className="privacy">
+                      {m.bridgeTest.status === "ok" ? "● " : "○ "}
+                      {m.bridgeTest.message}
+                    </p>
+                  )}
+                  <p className="privacy">
+                    Start the bridge first: <code>node bridge/bridge.mjs</code> — then the demo
+                    device: <code>python3 bridge/modbus_server.py</code>. Real Device mode is
+                    driven live by <strong>{m.realModelId}</strong> (Google Gemini) — paste a
+                    Gemini API key on Connect (Step 01). No key → the run stops with an error.
+                  </p>
+                </div>
+                <div className="field">
+                  <span className="field-row">
+                    <span className="field-label">
+                      Referee tasks · scored on fresh connections
+                    </span>
+                    <button
+                      type="button"
+                      className="text-btn"
+                      disabled={m.locked}
+                      onClick={resetTasks}
+                    >
+                      Reset Modbus defaults
+                    </button>
+                  </span>
+                  {m.refereeTasks.map((t, i) => (
+                    <div className="field" key={t.id}>
+                      <span className="field-row">
+                        <code className="budget-readout">{t.id}</code>
+                        <button
+                          type="button"
+                          className="text-btn"
+                          disabled={m.locked}
+                          onClick={() => removeTask(i)}
+                        >
+                          Remove
+                        </button>
+                      </span>
+                      <span className="input-wrap">
+                        <input
+                          value={t.label}
+                          disabled={m.locked}
+                          onChange={(e) => updateTask(i, { label: e.target.value })}
+                          spellCheck={false}
+                          aria-label={`Task ${t.id} label`}
+                        />
+                      </span>
+                      <span className="input-wrap">
+                        <input
+                          value={t.promptGoal}
+                          disabled={m.locked}
+                          onChange={(e) => updateTask(i, { promptGoal: e.target.value })}
+                          spellCheck={false}
+                          aria-label={`Task ${t.id} goal shown to the model`}
+                        />
+                      </span>
+                      {t.verifyFollowUpHex !== undefined && (
+                        <span className="input-wrap">
+                          <input
+                            value={t.verifyFollowUpHex}
+                            disabled={m.locked}
+                            onChange={(e) =>
+                              updateTask(i, { verifyFollowUpHex: e.target.value })
+                            }
+                            spellCheck={false}
+                            aria-label={`Task ${t.id} verify follow-up hex`}
+                          />
+                        </span>
+                      )}
+                      <span className="field-hint">Check: {t.check.description}</span>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="text-btn"
+                    disabled={m.locked}
+                    onClick={addTask}
+                  >
+                    + Add task
+                  </button>
+                </div>
+              </>
+            ) : (
             <label className="field">
               <span className="field-label">Viewer seed word</span>
               <span className="input-wrap">
@@ -96,6 +287,7 @@ export function Briefing({ m }: { m: Mission }) {
                 </button>
               </span>
             </label>
+            )}
 
             <div className="field">
               <span className="field-row">
@@ -129,11 +321,13 @@ export function Briefing({ m }: { m: Mission }) {
               </span>
             </div>
 
-            <Toggle
-              on={m.baseline}
-              onChange={m.setBaseline}
-              label="Race a vanilla baseline · same budget & tests"
-            />
+            {!real && (
+              <Toggle
+                on={m.baseline}
+                onChange={m.setBaseline}
+                label="Race a vanilla baseline · same budget & tests"
+              />
+            )}
 
             <div className="zero-note">
               <Icon name="lock" size={18} />
@@ -144,7 +338,14 @@ export function Briefing({ m }: { m: Mission }) {
             </div>
 
             <p className="privacy">
-              {m.liveArmed ? (
+              {real ? (
+                <>
+                  ● REAL DEVICE — <strong>{m.realModelId}</strong> will probe the real device
+                  itself through your local bridge ({m.bridgeUrl}). Evidence carries EV-XXXX
+                  IDs; the referee re-checks every task on a fresh connection. If the bridge is
+                  unreachable the lock fails — nothing falls back to a generated target.
+                </>
+              ) : m.liveArmed ? (
                 <>
                   ● LIVE — <strong>{m.liveRealId}</strong> will drive discovery itself via Token
                   Factory. The built-in planner will not send a single probe.
@@ -161,13 +362,29 @@ export function Briefing({ m }: { m: Mission }) {
               <div className="fingerprint" key={m.targetHash}>
                 <div className="fingerprint-top">
                   <span className="overline">Target SHA-256</span>
-                  <Tag tone="red">Source deleted</Tag>
+                  {real ? (
+                    <Tag tone="cyan">Real device · live</Tag>
+                  ) : (
+                    <Tag tone="red">Source deleted</Tag>
+                  )}
                 </div>
                 <Scramble text={m.targetHash} className="fingerprint-hash" />
                 <div className="fingerprint-foot">
-                  <code>PORT :9090</code>
-                  <code>0 BYTES READ</code>
-                  <code>SEED “{m.seed}”</code>
+                  {real ? (
+                    <>
+                      <code>
+                        {m.deviceHost}:{m.devicePort}
+                      </code>
+                      <code>{m.bridgeUrl}</code>
+                      <code>{m.refereeTasks.length} REFEREE TASKS</code>
+                    </>
+                  ) : (
+                    <>
+                      <code>PORT :9090</code>
+                      <code>0 BYTES READ</code>
+                      <code>SEED “{m.seed}”</code>
+                    </>
+                  )}
                 </div>
               </div>
             ) : (
@@ -175,9 +392,10 @@ export function Briefing({ m }: { m: Mission }) {
                 type="button"
                 className="soft-btn soft-btn-lg"
                 onClick={m.lockTarget}
-                disabled={!m.seed.trim()}
+                disabled={real ? m.refereeTasks.length === 0 : !m.seed.trim()}
               >
-                <Icon name="lock" size={16} /> Compile &amp; lock target
+                <Icon name="lock" size={16} />{" "}
+                {real ? "Test Bridge & Lock Target" : "Compile & lock target"}
               </button>
             )}
 

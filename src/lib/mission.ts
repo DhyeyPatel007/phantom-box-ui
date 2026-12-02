@@ -36,9 +36,65 @@ import {
   PostCommitEvaluator,
   TOTAL_EVAL_SESSIONS,
 } from "../engine/evaluator";
+import { BridgeSocketClient } from "../engine/bridgeClient";
+import {
+  createRealDeviceGenesisEntry,
+  freezeAndRunRealReferee,
+  runRealDeviceDiscovery,
+  type RealDiscoveryOutcome,
+  type RealTargetSettings,
+} from "../engine/mission";
+import {
+  DEFAULT_MODBUS_REFEREE_TASKS,
+  generateRealReplicaPython,
+  generateRealSpecMarkdown,
+  type RefereeScorecard,
+  type RefereeTaskDefinition,
+  type RefereeTaskResult,
+} from "../engine/realReferee";
 
 export const TOTAL_CASES = TOTAL_EVAL_SESSIONS;
 export const SEED_PROBES = 37;
+
+export type TargetMode = "generated" | "real";
+
+/** Google Gemini API model IDs the real-device driver can call (dock picks that are not Google IDs fall back to the first). */
+const REAL_GEMINI_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-pro",
+  "gemini-2.5-flash-lite",
+  "gemini-3-flash-preview",
+  "gemini-3.1-pro-preview",
+  "gemini-3.1-flash-lite-preview",
+];
+
+function cloneRefereeTasks(tasks: RefereeTaskDefinition[]): RefereeTaskDefinition[] {
+  return tasks.map((t) => ({
+    ...t,
+    check: {
+      ...t.check,
+      byteEquals: t.check.byteEquals ? t.check.byteEquals.map((r) => ({ ...r })) : undefined,
+      byteAtLeast: t.check.byteAtLeast ? t.check.byteAtLeast.map((r) => ({ ...r })) : undefined,
+      uint16BE: t.check.uint16BE ? t.check.uint16BE.map((r) => ({ ...r })) : undefined,
+    },
+  }));
+}
+
+type RealSession = {
+  bridge: BridgeSocketClient;
+  settings: RealTargetSettings;
+  chain: EvidenceEntry[];
+  targetHash: string;
+  started: boolean;
+  probesUsed: number;
+  committedFrames: Record<string, string>;
+  discovery: RealDiscoveryOutcome | null;
+  artifacts: {
+    replicaArtifact: { code: string; hash: string };
+    specArtifact: { markdown: string; hash: string };
+  } | null;
+  abort: AbortController | null;
+};
 
 type LoggedProbe = { txBytes: number[]; rxBytes: number[]; requiresReset: boolean };
 
@@ -155,6 +211,25 @@ export function useMission() {
   const [planTotal, setPlanTotal] = useState(60);
   const busy = useRef(false);
 
+  // ---- Real Device (Bridge) mode state ----
+  const [targetMode, setTargetModeRaw] = useState<TargetMode>("generated");
+  const [bridgeUrl, setBridgeUrl] = useState("ws://127.0.0.1:8765");
+  const [deviceHost, setDeviceHost] = useState("127.0.0.1");
+  const [devicePort, setDevicePort] = useState(1502);
+  const [refereeTasks, setRefereeTasks] = useState<RefereeTaskDefinition[]>(() =>
+    cloneRefereeTasks(DEFAULT_MODBUS_REFEREE_TASKS),
+  );
+  const [bridgeTest, setBridgeTest] = useState<{
+    status: "idle" | "testing" | "ok" | "error";
+    message: string;
+  }>({ status: "idle", message: "" });
+  const [realActive, setRealActive] = useState(false);
+  const [realError, setRealError] = useState<string | null>(null);
+  const [refereeResults, setRefereeResults] = useState<RefereeTaskResult[]>([]);
+  const [refereeScorecard, setRefereeScorecard] = useState<RefereeScorecard | null>(null);
+  const realRef = useRef<RealSession | null>(null);
+  const bridgeProbeRef = useRef<BridgeSocketClient | null>(null);
+
   // Live-run control: pause gate + abort flag shared with the LiveDriver loop.
   const pausedRef = useRef(true);
   const gateWaitersRef = useRef<(() => void)[]>([]);
@@ -227,8 +302,21 @@ export function useMission() {
   );
   const liveArmed = liveConfig !== null;
 
+  // Real Device mode is driven by a live Google Gemini model through the local
+  // bridge (engine LiveProtocolDriver). The dock pick is used when it is a real
+  // Google model ID; anything else falls back to gemini-2.5-flash.
+  const realModelId = REAL_GEMINI_MODELS.includes(model) ? model : "gemini-2.5-flash";
+
+  const setTargetMode = useCallback((mode: TargetMode) => {
+    setTargetModeRaw(mode);
+    setLocked(false);
+    setBridgeTest({ status: "idle", message: "" });
+    setRealError(null);
+  }, []);
+
   const addProbe = useCallback(() => {
     if (busy.current) return;
+    if (targetMode === "real") return; // a live model drives the real device — the planner never touches it
     const eng = engineRef.current!;
     if (eng.mode === "live") return; // a live model is driving this engine — never mix drivers
     const candidate = eng.planner.assignNextProbe();
@@ -285,7 +373,7 @@ export function useMission() {
     } finally {
       busy.current = false;
     }
-  }, [probes, notify]);
+  }, [probes, notify, targetMode]);
 
   useEffect(() => {
     if (paused || phase !== 2) return;
@@ -295,13 +383,18 @@ export function useMission() {
 
   // Leaving the Run screen aborts any in-flight live run (its target is stale).
   useEffect(() => {
-    if (phase !== 2) abortLiveRun();
-  }, [phase, abortLiveRun]);
+    if (phase !== 2) {
+      abortLiveRun();
+      realRef.current?.abort?.abort();
+      flushGateWaiters();
+    }
+  }, [phase, abortLiveRun, flushGateWaiters]);
 
   // Live run: when the Run screen opens with a live config armed and a fresh
   // engine, the selected model — and only the model — drives discovery.
   useEffect(() => {
     if (phase !== 2 || !liveConfig) return;
+    if (targetMode === "real") return; // real-device mode has its own driver effect below
     const eng = engineRef.current!;
     if (eng.liveStarted || probes.length > 0) return;
     eng.liveStarted = true;
@@ -405,9 +498,9 @@ export function useMission() {
         setLiveError(msg);
         notify(`Live run stopped: ${msg}`);
       });
-  }, [phase, liveConfig, budget, probes.length, liveGate, notify, setPaused]);
+  }, [phase, liveConfig, budget, probes.length, liveGate, notify, setPaused, targetMode]);
 
-  const lockTarget = useCallback(async () => {
+  const lockGeneratedTarget = useCallback(async () => {
     abortLiveRun();
     const eng = makeEngine(seed.trim() || "paper-crane", budget);
     engineRef.current = eng;
@@ -437,8 +530,243 @@ export function useMission() {
     return eng.spec.targetHash;
   }, [seed, budget, notify, abortLiveRun]);
 
+  // ---- Real Device (Bridge) mode ----
+
+  const buildRealSettings = useCallback((): RealTargetSettings => {
+    return {
+      bridgeUrl: bridgeUrl.trim() || "ws://127.0.0.1:8765",
+      host: deviceHost.trim() || "127.0.0.1",
+      port: devicePort,
+      readTimeoutMs: 3000,
+      framing: "auto",
+      tasks: refereeTasks,
+    };
+  }, [bridgeUrl, deviceHost, devicePort, refereeTasks]);
+
+  /** Connectivity check only: opens the bridge WebSocket and pings it. Never touches a generated target. */
+  const testBridge = useCallback(async () => {
+    const url = bridgeUrl.trim() || "ws://127.0.0.1:8765";
+    setBridgeTest({ status: "testing", message: "" });
+    try {
+      const client = bridgeProbeRef.current ?? new BridgeSocketClient();
+      bridgeProbeRef.current = client;
+      await client.connect(url);
+      const { latencyMs } = await client.ping();
+      const msg = `Bridge reachable at ${url} · ping ${latencyMs}ms. Locking the target also opens a TCP connection to the device.`;
+      setBridgeTest({ status: "ok", message: msg });
+      notify(msg);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Bridge unreachable.";
+      setBridgeTest({ status: "error", message: msg });
+      notify(`Bridge test failed: ${msg}`);
+    }
+  }, [bridgeUrl, notify]);
+
+  const lockRealTarget = useCallback(async () => {
+    abortLiveRun();
+    realRef.current?.abort?.abort();
+    const settings = buildRealSettings();
+    setLiveActive(false);
+    setLiveError(null);
+    setRealError(null);
+    setProbes([]);
+    setSelectedProbe(null);
+    setFrozen(false);
+    setDiscoveryDone(false);
+    setReplayCheck(null);
+    setResults([]);
+    setProgress(0);
+    setBaselinePass(null);
+    setFailedCount(0);
+    setVerdict("PENDING");
+    setHashes({ replica: "", spec: "", test: "", ts: "" });
+    setReplicaSource("");
+    setSpecSource("");
+    setGroundTruth("");
+    setChainOk(null);
+    setChallengeLog([]);
+    setChallengePresets([]);
+    setRefereeResults([]);
+    setRefereeScorecard(null);
+    const bridge = new BridgeSocketClient();
+    const session: RealSession = {
+      bridge,
+      settings,
+      chain: [],
+      targetHash: "",
+      started: false,
+      probesUsed: 0,
+      committedFrames: {},
+      discovery: null,
+      artifacts: null,
+      abort: null,
+    };
+    realRef.current = session;
+    setBridgeTest({ status: "testing", message: "" });
+    try {
+      const info = await bridge.connectTarget(settings);
+      const genesis = createRealDeviceGenesisEntry(settings);
+      session.chain = [genesis.entry];
+      session.targetHash = genesis.targetHash;
+      setTargetHash(genesis.targetHash);
+      setPlanTotal(budget);
+      setLocked(true);
+      setBridgeTest({
+        status: "ok",
+        message: `Bridge OK · device ${info.host}:${info.port} accepted a TCP connection (${info.latencyMs}ms).`,
+      });
+      notify(
+        `Real device locked through the bridge — ${info.host}:${info.port}. A live Gemini model will probe it. This mode has no demo fallback.`,
+      );
+      return genesis.targetHash;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Could not reach the device through the bridge.";
+      setLocked(false);
+      setBridgeTest({ status: "error", message: msg });
+      setRealError(msg);
+      notify(`Real-device lock failed: ${msg} No fallback to a generated target was used.`);
+      return undefined;
+    }
+  }, [buildRealSettings, budget, notify, abortLiveRun]);
+
+  const lockTarget = useCallback(async () => {
+    if (targetMode === "real") return lockRealTarget();
+    return lockGeneratedTarget();
+  }, [targetMode, lockRealTarget, lockGeneratedTarget]);
+
+  // Real-device run: when the Run screen opens with a locked real target, the
+  // live Gemini model — and only the model — probes the device via the bridge.
+  useEffect(() => {
+    if (phase !== 2 || targetMode !== "real" || !locked) return;
+    const session = realRef.current;
+    if (!session || session.started || probes.length > 0) return;
+    session.started = true;
+    const ac = new AbortController();
+    session.abort = ac;
+    const gate = async () => {
+      while (pausedRef.current && !ac.signal.aborted) {
+        await new Promise<void>((resolve) => gateWaitersRef.current.push(resolve));
+      }
+    };
+    setRealActive(true);
+    setRealError(null);
+    notify(
+      `REAL DEVICE run — ${realModelId} is probing ${session.settings.host}:${session.settings.port} itself, live through your local bridge. Every probe is the model's own.`,
+    );
+    runRealDeviceDiscovery({
+      bridge: session.bridge,
+      settings: session.settings,
+      apiKey: apiKey.trim(),
+      modelId: realModelId,
+      budget,
+      initialChain: session.chain,
+      signal: ac.signal,
+      waitIfPaused: gate,
+      callbacks: {
+        onEvidenceAppended: (_entry, chain) => {
+          if (realRef.current === session) session.chain = chain;
+        },
+        onProbeResult: (info) => {
+          if (realRef.current !== session) return;
+          session.probesUsed = info.probeNum;
+          const entry = session.chain[session.chain.length - 1];
+          const probe: Probe = {
+            id: info.probeNum,
+            tx: info.txHex,
+            rx: info.rxHex,
+            purpose: `${info.evidenceId} · real device`,
+            verdict: info.rxBytes.length > 0 ? "SUPPORTED" : "REJECTED",
+            reading: `${info.evidenceId} — CHANGE ${info.variableChanged} · EXPECT ${info.expected} · OBSERVED ${info.observed}`,
+            hash: entry?.hash ?? "",
+            previous: entry?.prevHash ?? "GENESIS",
+            diff: 0,
+          };
+          setProbes((rows) => [...rows, probe]);
+          setSelectedProbe(probe.id);
+          setChainOk(null);
+        },
+        onRecoveryStep: (ev) => {
+          if (realRef.current === session) notify(`Recovery — ${ev.detail}`);
+        },
+        onCommitted: (info) => {
+          if (realRef.current === session) session.committedFrames = info.frames;
+        },
+      },
+    })
+      .then((outcome) => {
+        if (realRef.current !== session || ac.signal.aborted) return;
+        session.discovery = outcome;
+        session.chain = outcome.chain;
+        session.committedFrames = outcome.driverResult.committedFrames;
+        session.artifacts = {
+          replicaArtifact: outcome.replicaArtifact,
+          specArtifact: outcome.specArtifact,
+        };
+        setReplicaSource(outcome.replicaArtifact.code);
+        setSpecSource(outcome.specArtifact.markdown);
+        setHashes((h) => ({
+          ...h,
+          replica: outcome.replicaArtifact.hash,
+          spec: outcome.specArtifact.hash,
+        }));
+        setPaused(true);
+        setDiscoveryDone(true);
+        setRealActive(false);
+        notify(
+          `${realModelId} committed ${
+            Object.keys(outcome.driverResult.committedFrames).length
+          }/${session.settings.tasks.length} task frames after ${outcome.driverResult.probesUsed} probes. Ready for freeze + referee.`,
+        );
+      })
+      .catch((e: unknown) => {
+        if (realRef.current !== session || ac.signal.aborted) return;
+        const msg = `${
+          e instanceof Error ? e.message : "Real-device driver crashed."
+        } No fallback to the built-in engine was used.`;
+        // Honest freeze path: freeze whatever was committed (possibly nothing)
+        // so the referee can score it exactly as-is.
+        const frames = session.committedFrames;
+        const replicaArtifact = generateRealReplicaPython(
+          session.settings,
+          session.settings.tasks,
+          frames,
+          session.targetHash,
+        );
+        const head = session.chain[session.chain.length - 1]?.hash ?? "";
+        const specArtifact = generateRealSpecMarkdown(
+          session.settings,
+          session.settings.tasks,
+          frames,
+          session.targetHash,
+          head,
+          session.probesUsed,
+        );
+        session.artifacts = { replicaArtifact, specArtifact };
+        setReplicaSource(replicaArtifact.code);
+        setSpecSource(specArtifact.markdown);
+        setHashes((h) => ({ ...h, replica: replicaArtifact.hash, spec: specArtifact.hash }));
+        setPaused(true);
+        setDiscoveryDone(true);
+        setRealActive(false);
+        setRealError(msg);
+        notify(`Real-device run stopped: ${msg}`);
+      });
+  }, [phase, targetMode, locked, budget, apiKey, realModelId, probes.length, notify, setPaused]);
+
   const runVerify = useCallback(async () => {
     setVerifying(true);
+    if (targetMode === "real") {
+      const session = realRef.current;
+      const r = verifyHashChain(session?.chain ?? []);
+      setVerifying(false);
+      setChainOk(r.valid);
+      notify(
+        r.valid
+          ? `All ${r.verifiedCount} SHA-256 links verified (EV-0000 … ). Nothing was edited.`
+          : `Chain broken at entry #${r.brokenAtSeq ?? 0}.`,
+      );
+      return;
+    }
     const eng = engineRef.current!;
     const r = verifyHashChain(eng.chain);
     setVerifying(false);
@@ -448,9 +776,9 @@ export function useMission() {
         ? `All ${r.verifiedCount} SHA-256 links verified. Nothing was edited.`
         : `Chain broken at probe #${r.brokenAtSeq ?? 0}.`,
     );
-  }, [notify]);
+  }, [notify, targetMode]);
 
-  const freeze = useCallback(async () => {
+  const freezeGenerated = useCallback(async () => {
     setPaused(true);
     const eng = engineRef.current!;
     const knowledge = activeKnowledge(eng);
@@ -496,6 +824,47 @@ export function useMission() {
     setFrozen(true);
     notify("replica.py frozen. Test seed derived after commitment.");
   }, [seed, probes.length, notify]);
+
+  const freezeReal = useCallback(async () => {
+    const session = realRef.current;
+    if (!session || !session.artifacts) return;
+    setPaused(true);
+    setRefereeResults([]);
+    try {
+      const outcome = await freezeAndRunRealReferee({
+        bridge: session.bridge,
+        settings: session.settings,
+        targetHash: session.targetHash,
+        chain: session.chain,
+        committedFrames: session.committedFrames,
+        replicaArtifact: session.artifacts.replicaArtifact,
+        specArtifact: session.artifacts.specArtifact,
+        onTaskEvaluated: (res) => setRefereeResults((prev) => [...prev, res]),
+      });
+      session.chain = outcome.chain;
+      setHashes({
+        replica: session.artifacts.replicaArtifact.hash,
+        spec: session.artifacts.specArtifact.hash,
+        test: outcome.postCommitSeed,
+        ts: outcome.freezeTimestamp,
+      });
+      setRefereeScorecard(outcome.scorecard);
+      setVerdict(outcome.scorecard.verdict);
+      setFrozen(true);
+      notify(
+        `Referee finished: ${outcome.scorecard.passedCount}/${outcome.scorecard.totalCount} tasks passed on fresh connections — verdict ${outcome.scorecard.verdict}.`,
+      );
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Referee run failed.";
+      setRealError(msg);
+      notify(`Freeze + referee failed: ${msg}`);
+    }
+  }, [notify, setPaused]);
+
+  const freeze = useCallback(async () => {
+    if (targetMode === "real") return freezeReal();
+    return freezeGenerated();
+  }, [targetMode, freezeReal, freezeGenerated]);
 
   const evaluate = useCallback(async () => {
     if (!frozen || evaluating) return;
@@ -644,6 +1013,23 @@ export function useMission() {
     verdict,
     challengePresets,
     planTotal,
+    targetMode,
+    setTargetMode,
+    bridgeUrl,
+    setBridgeUrl,
+    deviceHost,
+    setDeviceHost,
+    devicePort,
+    setDevicePort,
+    refereeTasks,
+    setRefereeTasks,
+    bridgeTest,
+    testBridge,
+    realActive,
+    realError,
+    realModelId,
+    refereeResults,
+    refereeScorecard,
   };
 }
 

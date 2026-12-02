@@ -84,7 +84,168 @@ function Matrix({ m }: { m: Mission }) {
   );
 }
 
+function RealFreeze({ m }: { m: Mission }) {
+  const copy = (v: string) =>
+    navigator.clipboard?.writeText(v).then(
+      () => m.notify("Hash copied."),
+      () => m.notify("Clipboard unavailable — select the hash manually."),
+    );
+  const sc = m.refereeScorecard;
+  return (
+    <div className="screen">
+      <ScreenHead
+        step="Step 04 · Freeze"
+        title="Commit first."
+        accent="Referee second."
+        sub="The model's committed frames are sealed into the evidence chain. Only then does the referee replay every task against the real device — each one on a fresh TCP connection."
+      />
+      <div className="grid-45">
+        <div className="stack">
+          <Panel className="gate" label="Freeze gate">
+            <PanelHead
+              index="01"
+              title="Freeze the client"
+              aside={<Tag tone="violet">Real device</Tag>}
+            />
+            <div className="seal-row" data-frozen={m.frozen || undefined}>
+              <div className="seal">
+                <LiquidSurface />
+                <span className="seal-core">
+                  <Icon name={m.frozen ? "lock" : "spark"} size={22} />
+                </span>
+              </div>
+              <div>
+                <span className="overline">{m.frozen ? "Client frozen" : "Ready to freeze"}</span>
+                <h3>
+                  {m.frozen
+                    ? "Committed frames are immutable."
+                    : "Freeze, then the referee decides."}
+                </h3>
+                {!m.frozen && (
+                  <>
+                    <LiquidButton
+                      size={14}
+                      onClick={m.freeze}
+                      disabled={!m.discoveryDone}
+                      icon={<Icon name="lock" size={14} />}
+                    >
+                      Freeze client &amp; run referee
+                    </LiquidButton>
+                    {!m.discoveryDone && (
+                      <p className="muted">
+                        Discovery hasn’t finished — {m.probes.length} probes logged so far. Freeze
+                        unlocks when {m.realModelId} commits its task frames or the run ends;
+                        freezing earlier would commit frames the model never committed.
+                      </p>
+                    )}
+                    {m.discoveryDone && m.realError && (
+                      <p className="muted">
+                        Real-device run ended with an error: {m.realError} Freezing now commits
+                        exactly what the model committed — the referee will score it as-is.
+                      </p>
+                    )}
+                  </>
+                )}
+                {m.frozen && sc && (
+                  <p className="muted">
+                    Referee verdict: {sc.verdict} — {sc.passedCount}/{sc.totalCount} tasks passed
+                    on fresh connections.
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="hash-list">
+              <CopyChip label="Target SHA-256" value={m.targetHash} onCopy={copy} />
+              <CopyChip label="Replica SHA-256" value={m.hashes.replica} onCopy={copy} />
+              <CopyChip label="Spec SHA-256" value={m.hashes.spec} onCopy={copy} />
+            </div>
+          </Panel>
+          <Panel className="seed-card" label="Post-commit seed">
+            <span className="overline">Post-commit seed</span>
+            <code className="seed-formula">SHA256( replica ‖ target ‖ ts )</code>
+            {m.hashes.test ? (
+              <>
+                <Scramble text={m.hashes.test} className="seed-hash" />
+                <span className="muted">ts = {m.hashes.ts}</span>
+              </>
+            ) : (
+              <p className="muted">Derived only after the freeze.</p>
+            )}
+          </Panel>
+        </div>
+
+        <Panel className="eval" label="Real-device referee">
+          <PanelHead
+            index="02"
+            title="The referee"
+            aside={<Tag tone="cyan">Fresh connection per task</Tag>}
+          />
+          <div className="eval-body">
+            <div className="eval-numbers">
+              <div>
+                <span className="overline">Tasks passed</span>
+                <strong className="tabular">
+                  {sc ? `${sc.passedCount} / ${sc.totalCount}` : "—"}
+                </strong>
+              </div>
+              <div>
+                <span className="overline">Pass rate</span>
+                <strong className="tabular">{sc ? `${sc.passRate.toFixed(2)}%` : "—"}</strong>
+              </div>
+              <div>
+                <span className="overline">Device</span>
+                <strong className="tabular">
+                  {m.deviceHost}:{m.devicePort}
+                </strong>
+              </div>
+            </div>
+            {m.refereeResults.length === 0 ? (
+              <p className="muted">
+                No tasks scored yet. The referee runs at freeze time: for every task it opens a
+                brand-new TCP connection through the bridge, sends the model’s committed frame,
+                and checks the device’s real reply byte-for-byte. Uncommitted frames fail without
+                touching the device.
+              </p>
+            ) : (
+              <div className="failure-list">
+                {m.refereeResults.map((r) => (
+                  <button key={r.taskId} type="button" onClick={() => m.notify(r.note)}>
+                    <i />
+                    <code>{r.taskId}</code>
+                    <span>
+                      {r.label} — {r.passed ? "PASS" : "FAIL"}
+                    </span>
+                    <span className="failure-open">
+                      {r.committedFrameHex ?? "no frame"} <Icon name="arrowUpRight" size={11} />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {sc ? (
+              <LiquidButton
+                size={15}
+                onClick={() => m.setPhase(4)}
+                icon={<Icon name="arrow" size={15} />}
+              >
+                Read the verdict
+              </LiquidButton>
+            ) : (
+              <p className="muted">
+                {m.frozen
+                  ? "Referee is scoring…"
+                  : "Freeze first — the referee only ever sees committed frames."}
+              </p>
+            )}
+          </div>
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
 export function Freeze({ m }: { m: Mission }) {
+  if (m.targetMode === "real") return <RealFreeze m={m} />;
   const copy = (v: string) =>
     navigator.clipboard?.writeText(v).then(
       () => m.notify("Hash copied."),
