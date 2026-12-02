@@ -185,10 +185,27 @@ export function Freeze({ m }: { m: Mission }) {
                     </LiquidButton>
                     {!m.discoveryDone && (
                       <p className="muted">
-                        Discovery hasn’t finished — {m.probes.length} probes logged so far.
-                        The supervisor freezes only when the plan completes or the probe
-                        budget is spent; freezing earlier would commit a replica built
-                        from an empty model.
+                        {m.liveActive ? (
+                          <>
+                            Live discovery hasn’t finished — {m.probes.length} probes logged so
+                            far. Freeze unlocks when {m.liveRealId} commits its spec or the run
+                            ends; freezing earlier would commit a replica the model never
+                            committed.
+                          </>
+                        ) : (
+                          <>
+                            Discovery hasn’t finished — {m.probes.length} probes logged so far.
+                            The supervisor freezes only when the plan completes or the probe
+                            budget is spent; freezing earlier would commit a replica built
+                            from an empty model.
+                          </>
+                        )}
+                      </p>
+                    )}
+                    {m.discoveryDone && m.liveError && (
+                      <p className="muted">
+                        Live run ended with an error: {m.liveError} Freezing now commits the
+                        model’s empty spec — it will be scored exactly as-is.
                       </p>
                     )}
                   </>

@@ -143,6 +143,20 @@ export function Briefing({ m }: { m: Mission }) {
               </p>
             </div>
 
+            <p className="privacy">
+              {m.liveArmed ? (
+                <>
+                  ● LIVE — <strong>{m.liveRealId}</strong> will drive discovery itself via Token
+                  Factory. The built-in planner will not send a single probe.
+                </>
+              ) : (
+                <>
+                  ○ Demo mode — the built-in three-agent engine drives discovery. Arm an Open
+                  model + API key on Connect for a live-model run.
+                </>
+              )}
+            </p>
+
             {m.locked ? (
               <div className="fingerprint" key={m.targetHash}>
                 <div className="fingerprint-top">

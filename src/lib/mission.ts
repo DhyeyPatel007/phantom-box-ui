@@ -19,10 +19,18 @@ import {
 } from "../engine/hashChain";
 import { AdaptiveDiscoveryPlanner, verifyLoggedProbesReplay } from "../engine/discoveryPlan";
 import {
+  createEmptyKnowledge,
   generateReplicaPython,
   generateSpecMarkdown,
   ReconstructedReplica,
+  type DiscoveredKnowledge,
 } from "../engine/replica";
+import {
+  buildGroundedAnalystReading,
+  buildGroundedProbeSummary,
+  toGroundedObservation,
+} from "../engine/grounding";
+import { LIVE_MODEL_IDS, LiveDriver, OPEN_ENDPOINT } from "./liveDriver";
 import {
   computePostCommitSeed,
   PostCommitEvaluator,
@@ -40,6 +48,11 @@ type Engine = {
   planner: AdaptiveDiscoveryPlanner;
   chain: EvidenceEntry[];
   loggedProbes: LoggedProbe[];
+  /** "demo" = deterministic planner drives; "live" = a real LLM drives via LiveDriver. */
+  mode: "demo" | "live";
+  /** Knowledge committed by the live model (null in demo mode / before commit). */
+  liveKnowledge: DiscoveredKnowledge | null;
+  liveStarted: boolean;
 };
 
 function makeEngine(seedWord: string, budget: number): Engine {
@@ -50,7 +63,15 @@ function makeEngine(seedWord: string, budget: number): Engine {
     planner: new AdaptiveDiscoveryPlanner(spec, budget),
     chain: [createGenesisEntry(spec.targetHash, seedWord, new Date().toISOString())],
     loggedProbes: [],
+    mode: "demo",
+    liveKnowledge: null,
+    liveStarted: false,
   };
+}
+
+/** The knowledge a freeze/evaluation judges: the live model's commit in live mode, else the planner's. */
+function activeKnowledge(eng: Engine): DiscoveredKnowledge {
+  return eng.liveKnowledge ?? eng.planner.knowledge;
 }
 
 function challengePresetsFor(spec: ProtocolSpec): string[] {
@@ -107,7 +128,9 @@ export function useMission() {
 
   const [probes, setProbes] = useState<Probe[]>([]);
   const [discoveryDone, setDiscoveryDone] = useState(false);
-  const [paused, setPaused] = useState(true);
+  const [paused, setPausedRaw] = useState(true);
+  const [liveActive, setLiveActive] = useState(false);
+  const [liveError, setLiveError] = useState<string | null>(null);
   const [selectedProbe, setSelectedProbe] = useState<number | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [chainOk, setChainOk] = useState<boolean | null>(null);
@@ -131,6 +154,33 @@ export function useMission() {
   const [challengePresets, setChallengePresets] = useState<string[]>([]);
   const [planTotal, setPlanTotal] = useState(60);
   const busy = useRef(false);
+
+  // Live-run control: pause gate + abort flag shared with the LiveDriver loop.
+  const pausedRef = useRef(true);
+  const gateWaitersRef = useRef<(() => void)[]>([]);
+  const liveAbortRef = useRef(false);
+  const flushGateWaiters = useCallback(() => {
+    const waiters = gateWaitersRef.current;
+    gateWaitersRef.current = [];
+    waiters.forEach((fn) => fn());
+  }, []);
+  const setPaused = useCallback(
+    (v: boolean) => {
+      pausedRef.current = v;
+      setPausedRaw(v);
+      if (!v) flushGateWaiters();
+    },
+    [flushGateWaiters],
+  );
+  const liveGate = useCallback(async () => {
+    while (pausedRef.current && !liveAbortRef.current) {
+      await new Promise<void>((resolve) => gateWaitersRef.current.push(resolve));
+    }
+  }, []);
+  const abortLiveRun = useCallback(() => {
+    liveAbortRef.current = true;
+    flushGateWaiters();
+  }, [flushGateWaiters]);
 
   const engineRef = useRef<Engine | null>(null);
   if (engineRef.current === null) {
@@ -159,9 +209,28 @@ export function useMission() {
     window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
   }, []);
 
+  // Live mode is armed ONLY by an Open-catalog model + a non-empty API key.
+  // Anything else (Gemini/Claude/ChatGPT picks, or Open without a key) is the
+  // built-in demo engine, and the UI must say so.
+  const liveRealId = LIVE_MODEL_IDS[model] ?? null;
+  const liveConfig = useMemo(
+    () =>
+      liveRealId && apiKey.trim()
+        ? {
+            endpoint: OPEN_ENDPOINT,
+            apiKey: apiKey.trim(),
+            modelId: liveRealId,
+            dockLabel: model,
+          }
+        : null,
+    [liveRealId, apiKey, model],
+  );
+  const liveArmed = liveConfig !== null;
+
   const addProbe = useCallback(() => {
     if (busy.current) return;
     const eng = engineRef.current!;
+    if (eng.mode === "live") return; // a live model is driving this engine — never mix drivers
     const candidate = eng.planner.assignNextProbe();
     if (!candidate) {
       setPaused(true);
@@ -224,9 +293,126 @@ export function useMission() {
     return () => clearTimeout(t);
   }, [paused, phase, probes, slow, addProbe]);
 
+  // Leaving the Run screen aborts any in-flight live run (its target is stale).
+  useEffect(() => {
+    if (phase !== 2) abortLiveRun();
+  }, [phase, abortLiveRun]);
+
+  // Live run: when the Run screen opens with a live config armed and a fresh
+  // engine, the selected model — and only the model — drives discovery.
+  useEffect(() => {
+    if (phase !== 2 || !liveConfig) return;
+    const eng = engineRef.current!;
+    if (eng.liveStarted || probes.length > 0) return;
+    eng.liveStarted = true;
+    eng.mode = "live";
+    liveAbortRef.current = false;
+    setLiveActive(true);
+    setLiveError(null);
+    notify(
+      `LIVE run — ${liveConfig.modelId} is driving discovery itself via Token Factory. Every probe from here is the model's own.`,
+    );
+    const driver = new LiveDriver(eng.target, {
+      endpoint: liveConfig.endpoint,
+      apiKey: liveConfig.apiKey,
+      modelId: liveConfig.modelId,
+      budget,
+      gate: liveGate,
+      signal: () => liveAbortRef.current,
+    });
+    driver
+      .run({
+        onProbe: (ev) => {
+          if (engineRef.current !== eng) return;
+          const res = ev.response;
+          eng.loggedProbes.push({
+            txBytes: ev.txBytes,
+            rxBytes: res.rx,
+            requiresReset: ev.requiresReset,
+          });
+          const obs = toGroundedObservation(ev.seq, "LIVE_MODEL", res);
+          const summary = buildGroundedProbeSummary(
+            obs,
+            undefined,
+            res.accepted ? "SUPPORTED" : "NEUTRAL",
+          );
+          const reading = buildGroundedAnalystReading(
+            obs,
+            createEmptyKnowledge(),
+            `Live probe by ${liveConfig.modelId} (Open · Token Factory). The model has not committed a spec yet, so nothing is treated as known.`,
+          );
+          const entry = appendEvidenceEntry(eng.chain, {
+            type: "PROBE",
+            agent: "PROBER",
+            summary,
+            purposeTag: "LIVE_MODEL",
+            verdict: res.accepted ? "SUPPORTED" : "NEUTRAL",
+            txBytes: ev.txBytes,
+            rxBytes: res.rx,
+            diffByteIndices: [],
+            prevState: res.prevState,
+            nextState: res.nextState,
+            statusName: res.statusName,
+            geminiReading: ev.modelReply.slice(0, 2000),
+            timestamp: new Date().toISOString(),
+          });
+          eng.chain = [...eng.chain, entry];
+          const probe: Probe = {
+            id: ev.seq,
+            tx: bytesToHex(ev.txBytes),
+            rx: bytesToHex(res.rx),
+            purpose: "Live model probe",
+            verdict: res.accepted ? "SUPPORTED" : "REJECTED",
+            reading,
+            hash: entry.hash,
+            previous: entry.prevHash,
+            diff: 0,
+          };
+          setProbes((rows) => [...rows, probe]);
+          setSelectedProbe(probe.id);
+          setChainOk(null);
+        },
+        onFinalRejected: (used, min) => {
+          if (engineRef.current !== eng) return;
+          notify(
+            `${liveConfig.modelId} tried to commit a FINAL spec after only ${used} probes — rejected (minimum ${min}). It has to keep probing.`,
+          );
+        },
+      })
+      .then((outcome) => {
+        if (engineRef.current !== eng || liveAbortRef.current) return;
+        setPaused(true);
+        setDiscoveryDone(true);
+        if (outcome.status === "committed") {
+          eng.liveKnowledge = outcome.knowledge;
+          notify(
+            outcome.forced
+              ? `Budget spent — ${liveConfig.modelId} committed its FINAL spec under pressure after ${outcome.probesUsed} probes. Ready for the audit gate.`
+              : `${liveConfig.modelId} committed its spec after ${outcome.probesUsed} probes. Ready for the audit gate.`,
+          );
+        } else {
+          setLiveError(outcome.error);
+          notify(`Live run stopped: ${outcome.error}`);
+        }
+      })
+      .catch((e: unknown) => {
+        if (engineRef.current !== eng || liveAbortRef.current) return;
+        const msg = `${
+          e instanceof Error ? e.message : "Live driver crashed."
+        } No fallback to the built-in engine was used.`;
+        setPaused(true);
+        setDiscoveryDone(true);
+        setLiveError(msg);
+        notify(`Live run stopped: ${msg}`);
+      });
+  }, [phase, liveConfig, budget, probes.length, liveGate, notify, setPaused]);
+
   const lockTarget = useCallback(async () => {
+    abortLiveRun();
     const eng = makeEngine(seed.trim() || "paper-crane", budget);
     engineRef.current = eng;
+    setLiveActive(false);
+    setLiveError(null);
     setProbes([]);
     setSelectedProbe(null);
     setFrozen(false);
@@ -249,7 +435,7 @@ export function useMission() {
     setLocked(true);
     notify("Target compiled, sealed and fingerprinted. Source deleted.");
     return eng.spec.targetHash;
-  }, [seed, budget, notify]);
+  }, [seed, budget, notify, abortLiveRun]);
 
   const runVerify = useCallback(async () => {
     setVerifying(true);
@@ -267,11 +453,12 @@ export function useMission() {
   const freeze = useCallback(async () => {
     setPaused(true);
     const eng = engineRef.current!;
+    const knowledge = activeKnowledge(eng);
     const ts = new Date().toISOString();
-    const replica = generateReplicaPython(eng.planner.knowledge, seed.trim() || "paper-crane", eng.spec.targetHash);
+    const replica = generateReplicaPython(knowledge, seed.trim() || "paper-crane", eng.spec.targetHash);
     const head = eng.chain[eng.chain.length - 1]?.hash ?? "";
     const specMd = generateSpecMarkdown(
-      eng.planner.knowledge,
+      knowledge,
       seed.trim() || "paper-crane",
       eng.spec.targetHash,
       head,
@@ -280,7 +467,7 @@ export function useMission() {
     const test = computePostCommitSeed(replica.hash, eng.spec.targetHash, ts);
     const replay = verifyLoggedProbesReplay(
       eng.spec,
-      new ReconstructedReplica(eng.planner.knowledge),
+      new ReconstructedReplica(knowledge),
       eng.loggedProbes,
     );
     setReplayCheck(replay);
@@ -313,7 +500,7 @@ export function useMission() {
   const evaluate = useCallback(async () => {
     if (!frozen || evaluating) return;
     const eng = engineRef.current!;
-    const evaluator = new PostCommitEvaluator(eng.spec, eng.planner.knowledge, hashes.test);
+    const evaluator = new PostCommitEvaluator(eng.spec, activeKnowledge(eng), hashes.test);
     setEvaluating(true);
     setProgress(0);
     setResults([]);
@@ -356,7 +543,7 @@ export function useMission() {
       }
       const eng = engineRef.current!;
       const target = new BlackBoxTarget(eng.spec);
-      const replica = new ReconstructedReplica(eng.planner.knowledge);
+      const replica = new ReconstructedReplica(activeKnowledge(eng));
       const row = {
         input: bytesToHex(parsed.bytes),
         expected: bytesToHex(target.send(parsed.bytes).rx),
@@ -412,6 +599,10 @@ export function useMission() {
     setApiKey,
     validated,
     setValidated,
+    liveArmed,
+    liveActive,
+    liveRealId,
+    liveError,
     seed,
     setSeed,
     budget,

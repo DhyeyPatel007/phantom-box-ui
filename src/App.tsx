@@ -6,6 +6,7 @@ import { CursorAura } from "./components/fx";
 import { HexBytes, Icon, Toggle } from "./components/ui";
 import { Character } from "./components/Character";
 import { ThemeToggle } from "./components/Chrome";
+import { LIVE_MODEL_IDS } from "./lib/liveDriver";
 import { Connect } from "./screens/Connect";
 import { Briefing } from "./screens/Briefing";
 import { Run } from "./screens/Run";
@@ -74,17 +75,25 @@ export default function App() {
             type="button"
             className="model-chip"
             onClick={() => setDock(dock ? null : provider.key)}
-            aria-label={`Model: ${m.model}. Change model`}
+            aria-label={`Model: ${m.liveArmed && m.liveRealId ? m.liveRealId : m.model}. Change model`}
           >
             <img alt="" src={provider.row} width={16} height={16} />
-            <span className="model-chip-text">{m.model}</span>
+            <span className="model-chip-text">
+              {m.liveArmed && m.liveRealId ? m.liveRealId : m.model}
+              {m.liveArmed ? " · LIVE" : ""}
+            </span>
             <i className="online" aria-hidden="true" />
           </button>
           <span className="chip-mono" title="Hash of the latest evidence row">
             <Icon name="lock" size={11} /> HEAD {head ? `${head.slice(0, 4)}…` : "GENESIS"}
           </span>
           <span className="replay-pill hide-sm">
-            <i /> LOCAL / LIVE ENGINE
+            <i />{" "}
+            {m.liveActive
+              ? `LIVE · ${m.liveRealId}`
+              : m.liveArmed
+                ? "LIVE ARMED · MODEL DRIVES"
+                : "DEMO ENGINE · BUILT-IN"}
           </span>
           <div className="settings" ref={settingsRef}>
             <button
@@ -109,7 +118,9 @@ export default function App() {
                 <p className="muted">Skeptic view keeps every log, hash and number visible.</p>
                 <div className="settings-status">
                   <span>HINTS · 0 locked</span>
-                  <span>LOCAL / REPLAY</span>
+                  <span>
+                    {m.liveActive ? "LIVE MODEL RUN" : m.liveArmed ? "LIVE ARMED" : "DEMO ENGINE"}
+                  </span>
                 </div>
               </div>
             )}
@@ -137,7 +148,11 @@ export default function App() {
           onSelect={(id) => {
             m.setModel(id);
             m.setValidated(false);
-            m.notify(`Brain swapped → ${id}. The built-in engine run is unchanged.`);
+            m.notify(
+              LIVE_MODEL_IDS[id]
+                ? `Brain swapped → ${id} (${LIVE_MODEL_IDS[id]}). Paste a Token Factory key on Connect and this model drives the run live; without a key the demo engine runs.`
+                : `Brain swapped → ${id}. The built-in demo engine run is unchanged.`,
+            );
           }}
         />
       </div>

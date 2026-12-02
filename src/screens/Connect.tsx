@@ -7,6 +7,7 @@ import { CountUp, Marquee, Reveal, SplitText, useScrollProgress } from "../compo
 import { HexBytes, Icon, Panel } from "../components/ui";
 import { providerOf } from "../components/ModelDock";
 import { DotMatrix } from "../components/DotMatrix";
+import { OPEN_ENDPOINT } from "../lib/liveDriver";
 
 const HEX_A = [
   "50 42 01 00 00 93",
@@ -190,6 +191,39 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
       behavior: m.reduced ? "auto" : "smooth",
       block: "center",
     });
+
+  /** Real live check: one minimal chat completion against Token Factory with the pasted key. */
+  const validateLive = async () => {
+    if (!m.liveRealId) return;
+    setChecking(true);
+    try {
+      const resp = await fetch(OPEN_ENDPOINT, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${m.apiKey.trim()}`,
+        },
+        body: JSON.stringify({
+          model: m.liveRealId,
+          messages: [{ role: "user", content: "ping" }],
+          temperature: 0,
+          max_tokens: 1,
+        }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      m.setValidated(true);
+      m.notify(
+        `Live check passed — ${m.liveRealId} answered on Token Factory. It will drive the run itself.`,
+      );
+    } catch (e) {
+      m.setValidated(false);
+      m.notify(
+        `Live check failed (${e instanceof Error ? e.message : "request failed"}). Without a working key the run falls back to the built-in demo engine — and will be labelled as such.`,
+      );
+    } finally {
+      setChecking(false);
+    }
+  };
   const jumpChapter = (i: number) => {
     const el = methodRef.current;
     if (!el) return;
@@ -432,7 +466,18 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
           <p className="section-sub">
             Pick any model from the dock at the bottom of the screen. Your key never leaves this tab
             — and the run itself needs no key: a fresh target is generated in this tab from a seed
-            word and probed live by the built-in three-agent engine.
+            word and probed live by the built-in three-agent engine.{" "}
+            {m.liveArmed ? (
+              <strong>
+                Live model armed: {m.liveRealId} will drive the run itself — the built-in engine
+                will not touch it.
+              </strong>
+            ) : (
+              <strong>
+                To have a real model drive the run, pick an Open-catalog model and paste its API
+                key — otherwise the run is the built-in demo engine, and it is labelled that way.
+              </strong>
+            )}
           </p>
           <button type="button" className="ghost-btn" onClick={openDock}>
             <Icon name="chevron" size={14} /> Open the model dock
@@ -445,10 +490,15 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
               <button type="button" className="model-pick" onClick={openDock}>
                 <img alt="" src={provider.row} width={22} height={22} />
                 <span>
-                  <strong>{m.model}</strong>
+                  <strong>{m.liveArmed && m.liveRealId ? m.liveRealId : m.model}</strong>
                   <small>
-                    {provider.label} · 1M ctx ·{" "}
-                    {m.validated ? "Ready · local check" : "not validated"}
+                    {m.liveArmed
+                      ? `Open · Token Factory · LIVE — this model drives the run${
+                          m.validated ? " · key checked live" : ""
+                        }`
+                      : `${provider.label} · 1M ctx · ${
+                          m.validated ? "Ready · local check" : "not validated"
+                        }`}
                   </small>
                 </span>
                 <Icon name="chevron" size={16} />
@@ -461,7 +511,10 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
                 <input
                   type={showKey ? "text" : "password"}
                   value={m.apiKey}
-                  onChange={(e) => m.setApiKey(e.target.value)}
+                  onChange={(e) => {
+                    m.setApiKey(e.target.value);
+                    m.setValidated(false);
+                  }}
                   placeholder="Paste a key, or skip"
                   autoComplete="off"
                   spellCheck={false}
@@ -480,20 +533,50 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
               className="soft-btn"
               data-loading={checking || undefined}
               onClick={() => {
+                if (m.liveArmed) {
+                  void validateLive();
+                  return;
+                }
                 setChecking(true);
                 setTimeout(() => {
                   setChecking(false);
                   m.setValidated(true);
-                  m.notify("No request sent — this build's run is driven by the built-in engine. Key marked ready, memory only.");
+                  m.notify("No request sent — this selection runs on the built-in demo engine. Key marked ready, memory only.");
                 }, 900);
               }}
             >
               <Icon name={m.validated ? "check" : "shield"} size={15} />
-              {checking ? "Checking…" : m.validated ? "Validated (local)" : "Validate key"}
+              {checking
+                ? "Checking…"
+                : m.liveArmed
+                  ? m.validated
+                    ? "Live · key validated"
+                    : "Validate key (live)"
+                  : m.validated
+                    ? "Validated (local)"
+                    : "Validate key"}
             </button>
             <p className="privacy">
-              <Icon name="lock" size={13} /> Key stays in memory only — never written to disk, never
-              sent in this prototype.
+              <Icon name="lock" size={13} />{" "}
+              {m.liveArmed
+                ? "Key stays in memory only — sent solely to api.tokenfactory.nebius.com as the Authorization header when the live model is called. Never stored, never logged."
+                : "Key stays in memory only — never written to disk, never sent in this prototype."}
+            </p>
+            <p className="privacy">
+              {m.liveArmed ? (
+                <>
+                  ● LIVE ARMED — <strong>{m.liveRealId}</strong> will drive the discovery run
+                  itself.
+                </>
+              ) : (
+                <>
+                  ○ No live model armed — the run is driven by the built-in demo engine
+                  {provider.key === "open"
+                    ? " (paste a Token Factory key above to run this Open model live)"
+                    : ""}
+                  .
+                </>
+              )}
             </p>
             <div className="console-actions">
               <LiquidButton

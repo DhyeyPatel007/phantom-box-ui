@@ -8,7 +8,7 @@ import type { Probe } from "../lib/protocol";
 
 const ORDER: CharacterId[] = ["nyx", "jolt", "nova"];
 
-function actionFor(id: CharacterId, p: Probe | undefined, running: boolean) {
+function actionFor(id: CharacterId, p: Probe | undefined, running: boolean, live = false) {
   if (!p) return "Waiting for genesis";
   if (!running) return id === "nova" ? "Reviewing the chain" : "On standby";
   switch (id) {
@@ -17,8 +17,14 @@ function actionFor(id: CharacterId, p: Probe | undefined, running: boolean) {
     case "jolt":
       return p.purpose === "Checksum isolation"
         ? "Cracking the checksum byte"
-        : `Flipping byte ${p.diff} · diffing echo`;
+        : live
+          ? "Watching the model's frame hit the box"
+          : `Flipping byte ${p.diff} · diffing echo`;
     case "nova":
+      if (live)
+        return p.verdict === "SUPPORTED"
+          ? "The live model's frame was accepted by the box"
+          : "The live model's frame was rejected — it rethinks";
       return p.verdict === "SUPPORTED"
         ? "H2 v3 survives — mapping STATE_2"
         : `${p.verdict.replace("REFUTED ", "")} is dead. Re-planning`;
@@ -123,7 +129,7 @@ function Arena({ m }: { m: Mission }) {
             ))}
             <div className={`speech speech-${speaker}`} key={`${speaker}-${p?.id}`} role="status">
               <strong>{CREW[speaker].name}</strong>
-              <span>{actionFor(speaker, p, running)}</span>
+              <span>{actionFor(speaker, p, running, m.liveActive)}</span>
             </div>
           </>
         )}
@@ -142,7 +148,7 @@ function Arena({ m }: { m: Mission }) {
               <strong>
                 {CREW[id].name} <em>{m.moods[id]}</em>
               </strong>
-              <small>{actionFor(id, p, running)}</small>
+              <small>{actionFor(id, p, running, m.liveActive)}</small>
             </span>
           </div>
         ))}
@@ -420,7 +426,11 @@ function Evidence({ m, listRef }: { m: Mission; listRef: React.RefObject<HTMLDiv
               }
             >
               <i /> {x.verdict.replace("REFUTED ", "")} ·{" "}
-              {x.verdict === "REFUTED H1" ? "XOR checksum" : "stateless echo"}{" "}
+              {x.verdict === "REFUTED H1"
+                ? "XOR checksum"
+                : x.verdict === "REFUTED H3"
+                  ? "stateless echo"
+                  : "frame rejected by the box"}{" "}
               <code>#{String(x.id).padStart(3, "0")} ↗</code>
             </button>
           ))}
@@ -483,6 +493,16 @@ export function Run({ m }: { m: Mission }) {
           </LiquidButton>
         }
       />
+      {m.liveError ? (
+        <p className="trust-line">
+          <Icon name="x" size={13} /> Live run stopped: {m.liveError}
+        </p>
+      ) : m.liveActive ? (
+        <p className="trust-line">
+          <Icon name="bolt" size={13} /> LIVE — {m.liveRealId} is sending every probe itself, via
+          Token Factory.
+        </p>
+      ) : null}
       <div className="grid-run">
         <div className="stack">
           <Arena m={m} />

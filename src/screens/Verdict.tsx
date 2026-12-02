@@ -300,8 +300,8 @@ export function Verdict({ m }: { m: Mission }) {
                   "phantom-evidence.json",
                   JSON.stringify(
                     {
-                      mode: "phantom-engine",
-                      model: m.model,
+                      mode: m.liveActive ? "live-model" : "phantom-engine",
+                      model: m.liveActive && m.liveRealId ? m.liveRealId : m.model,
                       target: m.targetHash,
                       hashes: m.hashes,
                       probes: m.probes,
