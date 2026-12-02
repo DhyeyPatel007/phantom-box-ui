@@ -48,6 +48,9 @@ function RealVerdict({ m }: { m: Mission }) {
           >
             Go to freeze &amp; referee
           </LiquidButton>
+          <button type="button" className="soft-btn" onClick={m.newExperiment}>
+            <Icon name="spark" size={14} /> Start a new experiment
+          </button>
         </Panel>
       </div>
     );
@@ -88,6 +91,10 @@ function RealVerdict({ m }: { m: Mission }) {
               synthesized passes.
             </p>
           </Panel>
+
+          <LiquidButton size={15} onClick={m.newExperiment} icon={<Icon name="spark" size={15} />}>
+            Start a new experiment
+          </LiquidButton>
 
           {!m.skeptic && (
             <div className="celebrate">
@@ -249,6 +256,9 @@ export function Verdict({ m }: { m: Mission }) {
           >
             Go to freeze &amp; evaluate
           </LiquidButton>
+          <button type="button" className="soft-btn" onClick={m.newExperiment}>
+            <Icon name="spark" size={14} /> Start a new experiment
+          </button>
         </Panel>
       </div>
     );
@@ -305,6 +315,10 @@ export function Verdict({ m }: { m: Mission }) {
                 " *Baseline is a vanilla replica scored by the same evaluator on the same sessions."}
             </p>
           </Panel>
+
+          <LiquidButton size={15} onClick={m.newExperiment} icon={<Icon name="spark" size={15} />}>
+            Start a new experiment
+          </LiquidButton>
 
           <Panel className="failures" label="Failures">
             <PanelHead

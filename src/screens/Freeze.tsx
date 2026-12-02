@@ -159,6 +159,9 @@ function RealFreeze({ m }: { m: Mission }) {
               <CopyChip label="Replica SHA-256" value={m.hashes.replica} onCopy={copy} />
               <CopyChip label="Spec SHA-256" value={m.hashes.spec} onCopy={copy} />
             </div>
+            <button type="button" className="soft-btn" onClick={m.newExperiment}>
+              <Icon name="spark" size={14} /> Start a new experiment
+            </button>
           </Panel>
           <Panel className="seed-card" label="Post-commit seed">
             <span className="overline">Post-commit seed</span>
@@ -487,6 +490,9 @@ export function Freeze({ m }: { m: Mission }) {
                     : "Freeze first, test second"}
               </LiquidButton>
             )}
+            <button type="button" className="soft-btn" onClick={m.newExperiment}>
+              <Icon name="spark" size={14} /> Start a new experiment
+            </button>
           </div>
         </Panel>
       </div>

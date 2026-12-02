@@ -1,1 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" fill="none"><g filter="url(#a)"><path fill="url(#b)" d="M163.292 322.657c-31.466-97.972 61.05-190.489 159.022-159.022l138.972 44.635a126.43 126.43 0 0 0 77.317 0l138.972-44.635c97.972-31.467 190.489 61.05 159.022 159.022l-44.634 138.972a126.4 126.4 0 0 0 0 77.317l44.634 138.972c31.467 97.972-61.05 190.488-159.022 159.022l-138.972-44.635a126.43 126.43 0 0 0-77.317 0L322.314 836.94c-97.972 31.466-190.488-61.05-159.022-159.022l44.635-138.972a126.43 126.43 0 0 0 0-77.317z"/></g><circle cx="429.712" cy="415.087" r="24.582" fill="#34387D"/><circle cx="570.179" cy="415.087" r="24.582" fill="#34387D"/><path stroke="#34387D" stroke-linecap="round" stroke-width="9.179" d="M571.663 483.651a70.22 70.22 0 0 1-20.571 49.662 70.2 70.2 0 0 1-49.662 20.571 70.22 70.22 0 0 1-49.662-20.571 70.23 70.23 0 0 1-20.571-49.662"/><defs><linearGradient id="b" x1="88.052" x2="911.837" y1="88.395" y2="912.18" gradientUnits="userSpaceOnUse"><stop stop-color="#545DFF"/><stop offset=".5" stop-color="#868CED"/><stop offset="1" stop-color="#282FAD"/></linearGradient><filter id="a" width="715.193" height="725.29" x="141.43" y="138.101" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feColorMatrix in="SourceAlpha" result="hardAlpha" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0"/><feOffset dx="13.769" dy="20.195"/><feGaussianBlur stdDeviation="13.769"/><feComposite in2="hardAlpha" k2="-1" k3="1" operator="arithmetic"/><feColorMatrix values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.25 0"/><feBlend in2="shape" result="effect1_innerShadow_132_640"/><feColorMatrix in="SourceAlpha" result="hardAlpha" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0"/><feOffset dx="-15.605" dy="-19.277"/><feGaussianBlur stdDeviation="15.146"/><feComposite in2="hardAlpha" k2="-1" k3="1" operator="arithmetic"/><feColorMatrix values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.25 0"/><feBlend in2="effect1_innerShadow_132_640" result="effect2_innerShadow_132_640"/></filter></defs></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" fill="none">
+  <defs>
+    <filter id="a" x="-20%" y="-20%" width="140%" height="140%">
+      <feColorMatrix type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0"/>
+    </filter>
+  </defs>
+  <g filter="url(#a)">
+    <path fill="#33565C" d="M298 330 L348 168 Q356 140 380 158 L472 232 Q446 300 392 330 Z"/>
+    <path fill="#33565C" d="M702 330 L652 168 Q644 140 620 158 L528 232 Q554 300 608 330 Z"/>
+    <ellipse cx="212" cy="566" rx="52" ry="118" fill="#33565C" transform="rotate(14 212 566)"/>
+    <ellipse cx="788" cy="566" rx="52" ry="118" fill="#33565C" transform="rotate(-14 788 566)"/>
+    <rect x="215" y="270" width="570" height="520" rx="200" fill="#F0E9DA"/>
+    <path fill="#33565C" d="M336 706 Q500 636 664 706 L664 762 Q500 824 336 762 Z"/>
+    <path fill="#E8A33D" d="M500 700 L524 736 L500 772 L476 736 Z"/>
+  </g>
+  <circle cx="429" cy="415" r="25" fill="#34387D"/>
+  <circle cx="570" cy="415" r="25" fill="#34387D"/>
+  <path stroke="#34387D" stroke-linecap="round" stroke-width="9.179" d="M462 522 Q500 544 538 522"/>
+</svg>

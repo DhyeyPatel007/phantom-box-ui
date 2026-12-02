@@ -43,6 +43,23 @@ At freeze, a test seed is derived as `SHA256(replica ‖ target ‖ timestamp)` 
 
 The supervisor's planner skips probes whose knowledge is already proven. On a 60-probe budget, discovery typically **stops early at 29 probes** because the knowledge model is complete — spending the remaining budget would add no information.
 
+## Two modes
+
+1. **Generated protocols** — a fresh stateful binary protocol is generated from a seed word in your tab, sealed, and attacked by the built-in three-agent engine (or a live model, when armed). The replica faces 10,000 held-out sessions.
+2. **Real devices (bridge mode)** — the crew attacks a *real* TCP service through a local WebSocket-to-TCP bridge (`bridge/bridge.mjs`, listens on `ws://127.0.0.1:8765`, localhost/private targets only). A referee replays the frozen client's frames on **fresh connections** and grades each task. Real protocol servers for local targets live in `bridge/protocols/`:
+
+| Server | Port | Notes |
+|---|---|---|
+| Modbus TCP (`modbus_server.py`) | 1502 | Holding/input registers, coils, write + read-back |
+| Redis RESP (`redis_server.py`) | 16379 | Planted keys, counter, set + read-back |
+| Memcached ASCII (`memcached_server.py`) | 11211 | get / incr / set / delete tasks |
+| MQTT 3.1.1 (`mqtt_broker.py`) | 11883 | Retained messages, QoS 1 publish, ping |
+| SMTP (`smtp_server.py`) | 12525 | Full mail transaction, graded from the mail log |
+| PRICEWIRE (`pricing_server.py`) | 19090 | Scenario: a black-box ride-pricing protocol — the fare formula (incl. a hidden tax) must be recovered from probes alone |
+| GEMWIRE (`match3_server.py`) | 19091 | Scenario: a black-box match-3 game protocol — board, swaps and cascade scoring |
+
+Each server ships with a sanity script (`sanity_*.py`) and a referee task sheet (`tasks-*.md`, `pricing-tasks.md`, `match3-tasks.md`).
+
 ## Verified results
 
 Measured 2026-12-02 by driving the shipped engine headlessly through the exact call sequence the UI uses (harness + full logs in the hardening evidence pack; reproducible — see *Run the evaluation* below):
@@ -60,6 +77,19 @@ The vanilla-baseline control scored between 39.37% and 50.67% across all recorde
 Budget sensitivity (paper-crane): budget 40 → still completes at 29 probes, 100.00% VERIFIED. Budget 20 → the budget exhausts before the elevated/trigger stages are discovered and the system honestly reports **NOT PROVEN (83.90%)** rather than guessing the missing parameters.
 
 The engine's own test suite (`node:test`, 8 tests) passes 8/8, including the zero-hallucination guard and the early-stop behaviour.
+
+### Real device — Modbus TCP (bridge mode)
+
+Measured 2026-12-02 through the live site, driven by **DeepSeek** (`deepseek-ai/DeepSeek-V4-Pro-0813`, via the Token Factory API) against the Modbus server above, reached through the bridge from a GitHub Codespace. The model was never told the protocol's name. Discovery used **48 of 60 probes** (44 rejected frames, then the exact task frames); the referee replayed the frozen frames on fresh connections:
+
+| Task | Result |
+|---|---|
+| Read holding register 0 → `0x1234` | PASS |
+| Write holding register 2 = `0xBEEF`, read back | PASS |
+| Read coils → byte `0x4D` | PASS |
+| Read input register 1 → `0x2222` | PASS |
+
+**Verdict: VERIFIED — 4/4 tasks, 100.00%.** Scope, honestly: the four tasked behaviours were proven; not every function code and error path of the full protocol was mapped.
 
 ## Architecture
 
@@ -85,9 +115,13 @@ The same engine also powers the AI Studio build in the companion repo
 
 ### What is live, honestly
 
-- The discovery run in this build is driven by the deterministic three-agent engine in `src/engine` — the same code the measurements above were taken from. It runs entirely in your browser; no server, no API key required.
-- `geminiConnector.ts` is a real Gemini API connector (live model listing, latency ping, and analyst readings at discovery milestones, guarded by the grounding audit). In this UI build the run does not depend on it; the Connect screen's key check is explicitly labelled local.
-- A separate experiment (Token Factory API, not part of this app) put a *live* LLM in the prober's seat against a fresh target — see the evidence pack summary for its transcript and score.
+- The deterministic three-agent engine in `src/engine` drives generated-protocol runs entirely in your browser; no server, no API key required. The measurements in the first table above were taken from this engine.
+- **Live-model mode:** with the Open catalogue selected and a Token Factory API key pasted on Connect (memory-only, never stored or logged), a live LLM drives discovery itself — the same SEND/RESET/FINAL discipline, no fallback to the built-in engine if the model stalls or the API errors. This is the mode that produced the Modbus result above.
+- `geminiConnector.ts` is a real Gemini API connector (live model listing, latency ping, and analyst readings at discovery milestones, guarded by the grounding audit).
+
+## Tech stack
+
+React 19 + TypeScript + Vite 8, Tailwind CSS v4. The discovery engine is framework-free TypeScript (`src/engine/`); the live-model drivers call OpenAI-compatible chat-completions endpoints (Token Factory) or the Gemini API. The bridge is a zero-dependency Node.js script; the real-device target servers are single-file Python 3 (stdlib only).
 
 ## Run locally
 
@@ -96,6 +130,15 @@ npm install
 npm run dev      # Vite dev server
 npm run build    # production build into dist/
 ```
+
+For real-device (bridge) mode, in a second terminal:
+
+```bash
+node bridge/bridge.mjs                       # WebSocket→TCP bridge on ws://127.0.0.1:8765
+python3 bridge/protocols/modbus_server.py    # or any other target server from bridge/protocols/
+```
+
+Then in the app: Connect (pick a model, paste a key to arm live mode) → Briefing → *Real Device (Bridge)* → Test Bridge & Lock Target → Start.
 
 ## Run the evaluation yourself
 

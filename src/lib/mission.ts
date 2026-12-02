@@ -541,6 +541,58 @@ export function useMission() {
     return eng.spec.targetHash;
   }, [seed, budget, notify, abortLiveRun]);
 
+  /**
+   * Soft reset for a new experiment: clears every mission artefact and
+   * returns to a fresh Briefing, but PRESERVES the Connect state (model,
+   * API key, validation) and the Briefing inputs (seed, budget, target
+   * mode, bridge settings, referee tasks). A retry must never need a page
+   * reload — a reload would wipe the in-memory API key.
+   */
+  const newExperiment = useCallback(() => {
+    abortLiveRun();
+    realRef.current?.abort?.abort();
+    realRef.current = null;
+    busy.current = false;
+    const eng = makeEngine(seed.trim() || "paper-crane", budget);
+    engineRef.current = eng;
+    setLiveActive(false);
+    setLiveError(null);
+    setRealActive(false);
+    setRealError(null);
+    setProbes([]);
+    setSelectedProbe(null);
+    setPaused(true);
+    setDiscoveryDone(false);
+    setVerifying(false);
+    setChainOk(null);
+    setFrozen(false);
+    setReplayCheck(null);
+    setResults([]);
+    setEvaluating(false);
+    setProgress(0);
+    setSelectedCase(null);
+    setBaselinePass(null);
+    setFailedCount(0);
+    setVerdict("PENDING");
+    setHashes({ replica: "", spec: "", test: "", ts: "" });
+    setReplicaSource("");
+    setSpecSource("");
+    setGroundTruth("");
+    setChallengeLog([]);
+    setRefereeResults([]);
+    setRefereeScorecard(null);
+    setBridgeTest({ status: "idle", message: "" });
+    setLocked(false);
+    setTargetHash(eng.spec.targetHash);
+    setPlanTotal(budget);
+    setChallengePresets(challengePresetsFor(eng.spec));
+    setReached(1);
+    setPhase(1);
+    notify(
+      "New experiment — fresh target from the same seed. Your model and API key are unchanged.",
+    );
+  }, [seed, budget, notify, abortLiveRun, setPaused, setPhase]);
+
   // ---- Real Device (Bridge) mode ----
 
   const buildRealSettings = useCallback((): RealTargetSettings => {
@@ -1007,6 +1059,7 @@ export function useMission() {
     targetHash,
     locked,
     lockTarget,
+    newExperiment,
     probes,
     discoveryDone,
     paused,

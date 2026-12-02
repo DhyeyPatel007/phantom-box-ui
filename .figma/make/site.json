@@ -1,10 +1,11 @@
 {
-  "description": "A local-first protocol reverse-engineering workbench for AI and security teams to probe binary traffic, reconstruct Python clients, and verify behavioral equivalence.",
+  "description": "PHANTOM-BOX reverse-engineers unknown device protocols live: an AI agent probes a black-box target, builds a client from wire evidence alone, and a referee verifies it on fresh connections.",
   "robots": {
     "index": false
   },
   "accessibility": {
     "addBypassLinks": false,
     "ignoreReducedMotion": false
-  }
+  },
+  "title": "PHANTOM-BOX \u2014 The AI That Learns Machine Languages"
 }
