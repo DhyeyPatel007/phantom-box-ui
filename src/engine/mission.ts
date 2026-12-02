@@ -98,6 +98,8 @@ export function computeRealTargetHash(settings: RealTargetSettings): string {
         label: t.label,
         promptGoal: t.promptGoal,
         verifyFollowUpHex: t.verifyFollowUpHex ?? null,
+        followUpText: t.followUpText ?? null,
+        expectText: t.expectText ?? null,
         check: t.check,
       })),
     })

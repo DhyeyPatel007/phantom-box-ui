@@ -51,6 +51,19 @@ export interface RefereeTaskDefinition {
   promptGoal: string;
   /** Optional hex frame sent by the Referee on the same fresh socket after the committed frame (e.g. read-back verify). */
   verifyFollowUpHex?: string;
+  /**
+   * Optional follow-up frame entered as plain text (UTF-8), sent by the Referee on the
+   * same fresh socket after the committed frame. Used only when verifyFollowUpHex is
+   * empty — the hex field keeps its existing behaviour for the Modbus defaults.
+   */
+  followUpText?: string;
+  /**
+   * Optional exact text (case-sensitive) that must appear in the relevant reply,
+   * decoded as UTF-8: the follow-up frame's reply when a follow-up exists, otherwise
+   * the committed frame's reply. When set (non-empty), this text check REPLACES the
+   * byte check for the task. When empty/absent, the byte check applies as before.
+   */
+  expectText?: string;
   check: RefereeByteCheck;
 }
 
@@ -60,6 +73,10 @@ export interface RefereeTaskResult {
   committedFrameHex: string | null;
   responseHex: string | null;
   verifyResponseHex: string | null;
+  /** For expectText tasks: the exact text that had to appear in the reply (null otherwise). */
+  expectedText?: string | null;
+  /** For expectText tasks: the reply actually received, decoded as UTF-8, control chars escaped, truncated for display. */
+  actualReplyText?: string | null;
   passed: boolean;
   note: string;
   durationMs: number;
@@ -160,6 +177,29 @@ export function normalizeHexFrame(raw: string): { ok: true; bytes: number[]; hex
     return { ok: false, error: 'No bytes parsed.' };
   }
   return { ok: true, bytes, hex: bytesToHex(bytes) };
+}
+
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder('utf-8', { fatal: false });
+
+/** Encodes a plain-text (UTF-8) frame to the hex string form the bridge transports. */
+export function textFrameToHex(text: string): string {
+  return bytesToHex(Array.from(utf8Encoder.encode(text)));
+}
+
+/** Decodes raw reply bytes as UTF-8 (invalid sequences become U+FFFD, never throws). */
+export function decodeReplyText(rxBytes: number[]): string {
+  return utf8Decoder.decode(new Uint8Array(rxBytes));
+}
+
+/** Escapes control characters and truncates a decoded reply for scorecard display. */
+export function formatReplyTextForDisplay(text: string, maxChars = 160): string {
+  const escaped = text
+    .replace(/\\/g, '\\\\')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n')
+    .replace(/\t/g, '\\t');
+  return escaped.length > maxChars ? `${escaped.slice(0, maxChars)}…` : escaped;
 }
 
 export function evaluateCheckRule(
@@ -295,6 +335,8 @@ export async function runRealReferee(
     const framesToSend = [parsed.hex];
     if (task.verifyFollowUpHex && task.verifyFollowUpHex.trim()) {
       framesToSend.push(task.verifyFollowUpHex.trim());
+    } else if (task.followUpText) {
+      framesToSend.push(textFrameToHex(task.followUpText));
     }
 
     let exchanges: BridgeExchangeResult[];
@@ -327,6 +369,52 @@ export async function runRealReferee(
     const primaryEx = exchanges[0];
     const verifyEx = exchanges.length > 1 ? exchanges[1] : undefined;
     const totalMs = exchanges.reduce((acc, ex) => acc + ex.durationMs, 0);
+
+    // Exact-text check (text protocols): when expectText is set it replaces the byte
+    // check. The relevant reply is the follow-up frame's reply when a follow-up was
+    // sent, otherwise the committed frame's reply.
+    const expectText = typeof task.expectText === 'string' ? task.expectText : '';
+    if (expectText) {
+      const followUpSent = framesToSend.length > 1;
+      if (followUpSent && !verifyEx) {
+        const res: RefereeTaskResult = {
+          taskId: task.id,
+          label: task.label,
+          committedFrameHex: parsed.hex,
+          responseHex: primaryEx?.rxHex || '(no response)',
+          verifyResponseHex: null,
+          expectedText: expectText,
+          actualReplyText: null,
+          passed: false,
+          note: 'FAIL — device closed connection before the follow-up frame could execute, so no reply could be checked for the expected text.',
+          durationMs: totalMs,
+        };
+        results.push(res);
+        onTaskEvaluated?.(res, i, tasks.length);
+        continue;
+      }
+      const relevantBytes = followUpSent ? verifyEx!.rxBytes : primaryEx?.rxBytes ?? [];
+      const replyText = decodeReplyText(relevantBytes);
+      const passed = replyText.includes(expectText);
+      const shownReply = formatReplyTextForDisplay(replyText);
+      const res: RefereeTaskResult = {
+        taskId: task.id,
+        label: task.label,
+        committedFrameHex: parsed.hex,
+        responseHex: primaryEx ? primaryEx.rxHex || '(no response)' : null,
+        verifyResponseHex: verifyEx ? verifyEx.rxHex || '(no response)' : null,
+        expectedText: expectText,
+        actualReplyText: shownReply,
+        passed,
+        note: passed
+          ? `PASS — reply contains expected text ${JSON.stringify(expectText)} · reply text: ${JSON.stringify(shownReply)}`
+          : `FAIL — reply does not contain expected text ${JSON.stringify(expectText)} · reply text: ${JSON.stringify(shownReply)}`,
+        durationMs: totalMs,
+      };
+      results.push(res);
+      onTaskEvaluated?.(res, i, tasks.length);
+      continue;
+    }
 
     const targetBytes =
       task.check.target === 'verify'

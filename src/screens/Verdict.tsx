@@ -143,6 +143,18 @@ function RealVerdict({ m }: { m: Mission }) {
                       <HexBytes value={r.verifyResponseHex} />
                     </div>
                   )}
+                  {r.expectedText != null && (
+                    <>
+                      <div className="cr-line">
+                        <span>EXPECT</span>
+                        <code>{r.expectedText}</code>
+                      </div>
+                      <div className="cr-line">
+                        <span>REPLY TEXT</span>
+                        <code>{r.actualReplyText ?? "(no reply)"}</code>
+                      </div>
+                    </>
+                  )}
                   <p className="muted">{r.note}</p>
                   <Tag tone={r.passed ? "lime" : "red"}>{r.passed ? "✓ PASS" : "✕ FAIL"}</Tag>
                 </div>

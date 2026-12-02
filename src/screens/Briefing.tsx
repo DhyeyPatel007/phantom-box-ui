@@ -61,6 +61,8 @@ export function Briefing({ m }: { m: Mission }) {
         id: `custom_${m.refereeTasks.length + 1}`,
         label: "Custom task",
         promptGoal: "a frame that reads a value from the device",
+        followUpText: "",
+        expectText: "",
         check: {
           target: "response",
           minBytes: 1,
@@ -240,7 +242,42 @@ export function Briefing({ m }: { m: Mission }) {
                           />
                         </span>
                       )}
-                      <span className="field-hint">Check: {t.check.description}</span>
+                      {(t.id.startsWith("custom_") ||
+                        t.followUpText !== undefined ||
+                        t.expectText !== undefined) && (
+                        <>
+                          <span className="input-wrap">
+                            <input
+                              value={t.followUpText ?? ""}
+                              disabled={m.locked}
+                              onChange={(e) =>
+                                updateTask(i, { followUpText: e.target.value })
+                              }
+                              spellCheck={false}
+                              placeholder="Follow-up frame as plain text (optional)"
+                              aria-label={`Task ${t.id} follow-up frame as plain text`}
+                            />
+                          </span>
+                          <span className="input-wrap">
+                            <input
+                              value={t.expectText ?? ""}
+                              disabled={m.locked}
+                              onChange={(e) =>
+                                updateTask(i, { expectText: e.target.value })
+                              }
+                              spellCheck={false}
+                              placeholder="Expected text in reply"
+                              aria-label={`Task ${t.id} expected text in reply`}
+                            />
+                          </span>
+                        </>
+                      )}
+                      <span className="field-hint">
+                        Check:{" "}
+                        {t.expectText
+                          ? `reply text contains "${t.expectText}" exactly (case-sensitive)`
+                          : t.check.description}
+                      </span>
                     </div>
                   ))}
                   <button
