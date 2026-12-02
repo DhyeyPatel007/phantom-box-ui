@@ -187,6 +187,16 @@ export function textFrameToHex(text: string): string {
   return bytesToHex(Array.from(utf8Encoder.encode(text)));
 }
 
+/**
+ * Ensures a plain-text follow-up frame ends with a line terminator. Text typed
+ * into the UI carries no trailing newline, and line-oriented servers never
+ * answer an unterminated command — the follow-up would score "(no response)".
+ * Appends "\n" unless the text already ends with "\n" or "\r\n".
+ */
+export function ensureLineTerminated(text: string): string {
+  return text.endsWith('\n') || text.endsWith('\r\n') ? text : `${text}\n`;
+}
+
 /** Decodes raw reply bytes as UTF-8 (invalid sequences become U+FFFD, never throws). */
 export function decodeReplyText(rxBytes: number[]): string {
   return utf8Decoder.decode(new Uint8Array(rxBytes));
@@ -336,7 +346,7 @@ export async function runRealReferee(
     if (task.verifyFollowUpHex && task.verifyFollowUpHex.trim()) {
       framesToSend.push(task.verifyFollowUpHex.trim());
     } else if (task.followUpText) {
-      framesToSend.push(textFrameToHex(task.followUpText));
+      framesToSend.push(textFrameToHex(ensureLineTerminated(task.followUpText)));
     }
 
     let exchanges: BridgeExchangeResult[];
