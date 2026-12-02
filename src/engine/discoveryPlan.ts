@@ -246,7 +246,7 @@ export function buildAdaptiveCandidateQueue(spec: ProtocolSpec): AdaptiveProbeCa
   const negBitflipTx = makeHello(0x5a);
   negBitflipTx[negBitflipTx.length - 1] = (negBitflipTx[negBitflipTx.length - 1] ^ 0x08) & 0xff;
 
-  return [
+  const candidates: AdaptiveProbeCandidate[] = [
     // 1. Exploratory framing probe (bad magic -> extracts real magicHi, magicLo, version from RX!)
     {
       id: 'C01_FRAMING',
@@ -662,7 +662,10 @@ export function buildAdaptiveCandidateQueue(spec: ProtocolSpec): AdaptiveProbeCa
       purposeTag: 'HANDSHAKE_2',
       hypothesisId: 'H2_V3',
       skipIfProven: 'handshake2Verified',
-      requiresProven: 'closeKnown',
+      // Coverage-first scheduling: this is a Phase-2 confirmation probe. Its real
+      // prerequisite is a proven handshake plus an idle (S0) target, both of which
+      // hold when the Supervisor reaches it — it no longer waits on closeKnown.
+      requiresProven: 'handshakeKnown',
       txBytes: makeHello(0x37),
       diffByteIndices: [5],
       evaluateObservation: ({ res }) => ({
@@ -695,7 +698,10 @@ export function buildAdaptiveCandidateQueue(spec: ProtocolSpec): AdaptiveProbeCa
       purposeTag: 'OPCODE_SWEEP',
       hypothesisId: 'H2_V3',
       skipIfProven: 'modeSwitchOpcodeDetected',
-      requiresProven: 'auth2Verified',
+      // Coverage-first scheduling: the only real prerequisite is an authenticated
+      // session (S2). The second-handshake confirmation (C18) is a Phase-2 fact
+      // probe, so this sweep now gates on handshakeKnown instead of auth2Verified.
+      requiresProven: 'handshakeKnown',
       txBytes: buildFrame(spec, OPCODES.MODE_SWITCH, [0x00]),
       diffByteIndices: [3, 5],
       evaluateObservation: ({ res }) => ({
@@ -705,8 +711,9 @@ export function buildAdaptiveCandidateQueue(spec: ProtocolSpec): AdaptiveProbeCa
       }),
     },
 
-    // 20. Unknown opcode 0x09 -> ERR_UNKNOWN_OP
-    // NOTE: 20-probe budget stops right here with elevatedKnown=false & rareTriggerKnown=false!
+    // 20. Unknown opcode 0x09 -> ERR_UNKNOWN_OP (Phase-2 confirmation probe under
+    // coverage-first scheduling — the coverage spine below already locked every
+    // replica-visible behaviour long before the Supervisor reaches this sweep.)
     {
       id: 'C20_OPCODE_SWEEP_09',
       purposeTag: 'OPCODE_SWEEP',
@@ -948,6 +955,73 @@ export function buildAdaptiveCandidateQueue(spec: ProtocolSpec): AdaptiveProbeCa
       }),
     },
   ];
+
+  // ---------------------------------------------------------------------------
+  // COVERAGE-FIRST SCHEDULING (Supervisor policy)
+  //
+  // The candidate definitions above are unchanged; only their EXECUTION ORDER
+  // changes. Phase 1 walks the FSM spine S0 -> S1 -> S2 -> S3 -> S4 -> S0 and
+  // locks every behaviour the frozen replica is scored on (magic, checksum,
+  // handshake, telemetry, elevated mode, rare trigger, reset) BEFORE any
+  // confirmation probe burns budget. Under the old narrative order the spine
+  // was interleaved with boundary/guard/second-handshake probes, so a 20-probe
+  // budget died at the opcode sweep with elevatedKnown / rareTriggerKnown /
+  // resetKnown still false — and ~1,600 of the 2,000 boundary & rare-trigger
+  // held-out sessions (every session routed through OP_MODE_SWITCH) failed,
+  // capping agreement at ~84%.
+  //
+  // Phase 1 (probes 1-17 incl. the skipped framing backup): all seven knowledge
+  // flags are proven by probe 16; probe 17 adds the negative bit-flip invariant.
+  // Phase 2 then spends any remaining budget on the confirmation probes
+  // (length bounds, second handshake, state guards, telemetry boundaries,
+  // unknown-opcode and EXEC state-gate sweeps, session close) in an order that
+  // still respects each probe's real FSM-state prerequisite, completing the
+  // full fact model at 29 executed probes exactly as before — so large-budget
+  // behaviour (early stop COMPLETE, 4 decision points, 100% replay) is
+  // unchanged, while a 20-probe budget now freezes a behaviourally complete
+  // replica.
+  // ---------------------------------------------------------------------------
+  const COVERAGE_FIRST_ORDER: string[] = [
+    // Phase 1 — coverage spine: every replica-visible behaviour, in FSM order.
+    'C01_FRAMING',
+    'C01B_FRAMING_BACKUP',
+    'C03_FALSIFY_H1',
+    'C04_FALSIFY_H2V1',
+    'C05_FALSIFY_H2V2',
+    'C06_LOCK_CHECKSUM',
+    'C08_FALSIFY_H3',
+    'C09_LOCK_HANDSHAKE',
+    'C10_TELEMETRY_1B',
+    'C19_OPCODE_SWEEP_04',
+    'C22_FALSIFY_H4',
+    'C23_LOCK_ELEVATED',
+    'C24_ELEVATED_DATA',
+    'C25_TRIGGER_SCAN',
+    'C26_RARE_TRIGGER',
+    'C27_STATE_GUARD_S4',
+    'C28_VAULT_RESET',
+    'C29_NEG_BITFLIP',
+    // Phase 2 — confirmation/fact-completion probes, state-compatible order.
+    'C02_LENGTH_BOUNDS',
+    'C17_HANDSHAKE_2',
+    'C07_STATE_GUARD_S1',
+    'C18_AUTH_CONFIRM',
+    'C11_TELEMETRY_4B',
+    'C12_BOUNDARY_0B',
+    'C13_BOUNDARY_9B',
+    'C14_BOUNDARY_8B',
+    'C20_OPCODE_SWEEP_09',
+    'C21_STATE_DISCOVERY_EXEC',
+    'C15_SESSION_CLOSE',
+    'C16_STATE_GUARD_S0',
+    'C30_REDUNDANT_HELLO',
+    'C31_REDUNDANT_TRIGGER',
+  ];
+  const rank = new Map<string, number>(COVERAGE_FIRST_ORDER.map((id, i) => [id, i]));
+  return [...candidates].sort(
+    (a, b) =>
+      (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+  );
 }
 
 /**

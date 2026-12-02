@@ -267,22 +267,32 @@ test('60-probe adaptive run stops early, skips redundant probes, enforces zero-h
   assert.ok(ci.lower > 99.9);
 });
 
-test('20-probe budget leaves elevated/trigger UNKNOWN and honestly reaches NOT PROVEN', () => {
+test('20-probe budget completes coverage-first discovery and honestly reaches VERIFIED', () => {
   const { spec, planner, chain, hypotheses, loggedProbes } = runAdaptiveDiscovery('VECTOR-42', 20);
 
   assert.equal(planner.probesExecuted, 20);
   assert.equal(planner.stoppedEarly, false);
   assert.equal(planner.stopReason, 'BUDGET_EXHAUSTED');
-  assert.equal(planner.knowledge.elevatedKnown, false);
-  assert.equal(planner.knowledge.rareTriggerKnown, false);
-  assert.equal(planner.knowledge.resetKnown, false);
+  // Coverage-first scheduling: the Phase-1 spine locks EVERY replica-visible
+  // behaviour (all seven knowledge flags) by probe 16, well inside the budget.
+  // The run still ends BUDGET_EXHAUSTED because Phase-2 confirmation facts
+  // (e.g. closeKnown) remain unproven at probe 20 — the budget outcome is
+  // reported honestly; it is the frozen replica that is now complete.
+  assert.equal(planner.knowledge.magicKnown, true);
+  assert.equal(planner.knowledge.checksumKnown, true);
+  assert.equal(planner.knowledge.handshakeKnown, true);
+  assert.equal(planner.knowledge.telemetryKnown, true);
+  assert.equal(planner.knowledge.elevatedKnown, true);
+  assert.equal(planner.knowledge.rareTriggerKnown, true);
+  assert.equal(planner.knowledge.resetKnown, true);
 
   // Zero-hallucination audit still passes with 0 violations
   assert.equal(verifyHashChain(chain).valid, true);
   const audit = auditZeroHallucinationInvariants(chain, hypotheses);
   assert.equal(audit.valid, true, `Grounding violations: ${audit.violations.join('; ')}`);
 
-  // Replica and Spec MUST explicitly mark undiscovered fields as UNKNOWN (never leak spec values)
+  // Replica and Spec must contain NO undiscovered fields — discovery completed
+  // inside the budget, so nothing is marked UNKNOWN and nothing is guessed.
   const py = generateReplicaPython(planner.knowledge, spec.seedWord, spec.targetHash);
   const md = generateSpecMarkdown(
     planner.knowledge,
@@ -291,10 +301,14 @@ test('20-probe budget leaves elevated/trigger UNKNOWN and honestly reaches NOT P
     chain[chain.length - 1].hash,
     loggedProbes.length
   );
-  assert.ok(py.code.includes('ELEVATE_KEY: Optional[int] = None  # UNKNOWN'));
-  assert.ok(py.code.includes('TRIGGER_KEY: Optional[int] = None  # UNKNOWN'));
-  assert.ok(py.code.includes('VAULT_SIGNATURE: Optional[List[int]] = None  # UNKNOWN'));
-  assert.ok(md.markdown.includes('`UNKNOWN`'));
+  assert.ok(!py.code.includes('# UNKNOWN'), 'Budget-20 replica should have no UNKNOWN fields');
+  assert.ok(md.markdown.includes('PHANTOM-BOX Reconstructed Protocol Specification'));
+
+  // 100% deterministic replay match on all logged probes
+  const replica = new ReconstructedReplica(planner.knowledge);
+  const replay = verifyLoggedProbesReplay(spec, replica, loggedProbes);
+  assert.equal(replay.matched, loggedProbes.length);
+  assert.equal(replay.rate, 100);
 
   const postSeed = computePostCommitSeed(py.hash, spec.targetHash, '2026-01-01T00:00:00.000Z');
   const evaluator = new PostCommitEvaluator(spec, planner.knowledge, postSeed);
@@ -302,9 +316,12 @@ test('20-probe budget leaves elevated/trigger UNKNOWN and honestly reaches NOT P
     evaluator.stepBatch(2000);
   }
   const summary = evaluator.getSummary();
-  assert.equal(summary.verdict, 'NOT PROVEN');
-  assert.equal(summary.phantomRareHits, 0);
-  assert.ok(summary.phantomFailures.length > 0);
+  assert.equal(summary.verdict, 'VERIFIED');
+  assert.ok(
+    summary.phantomRate >= 99.0,
+    `Expected >= 99% replica agreement at budget 20, got ${summary.phantomRate}`
+  );
+  assert.ok(summary.phantomRareHits > 500, `Expected >500 rare trigger hits, got ${summary.phantomRareHits}`);
 });
 
 test('Zero-hallucination guard rejects invented percentages, confidence claims, and unlogged hex bytes', () => {
