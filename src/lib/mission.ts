@@ -37,6 +37,7 @@ import {
   TOTAL_EVAL_SESSIONS,
 } from "../engine/evaluator";
 import { BridgeSocketClient } from "../engine/bridgeClient";
+import { callTokenFactoryChat } from "../engine/tokenFactoryConnector";
 import {
   createRealDeviceGenesisEntry,
   freezeAndRunRealReferee,
@@ -302,10 +303,20 @@ export function useMission() {
   );
   const liveArmed = liveConfig !== null;
 
-  // Real Device mode is driven by a live Google Gemini model through the local
-  // bridge (engine LiveProtocolDriver). The dock pick is used when it is a real
-  // Google model ID; anything else falls back to gemini-2.5-flash.
+  // Real Device mode is driven by a live model through the local bridge
+  // (engine LiveProtocolDriver). Driver selection follows the dock pick:
+  //  - Open-catalog pick (liveRealId set) → the SAME engine driver loop runs on
+  //    Token Factory chat completions with that open model (callTokenFactoryChat).
+  //  - Otherwise → Google Gemini: the dock pick is used when it is a real Google
+  //    model ID; anything else falls back to gemini-2.5-flash.
+  // The pasted key belongs to whichever provider is selected; an empty key
+  // stops the run explicitly with 0 probes (no fallback of any kind).
   const realModelId = REAL_GEMINI_MODELS.includes(model) ? model : "gemini-2.5-flash";
+  const realDriverKind: "gemini" | "token-factory" = liveRealId ? "token-factory" : "gemini";
+  const realDriverModelId = liveRealId ?? realModelId;
+  const realDriverProviderLabel =
+    realDriverKind === "token-factory" ? "Open · Token Factory" : "Google Gemini";
+  const realArmed = apiKey.trim().length > 0;
 
   const setTargetMode = useCallback((mode: TargetMode) => {
     setTargetModeRaw(mode);
@@ -616,7 +627,7 @@ export function useMission() {
         message: `Bridge OK · device ${info.host}:${info.port} accepted a TCP connection (${info.latencyMs}ms).`,
       });
       notify(
-        `Real device locked through the bridge — ${info.host}:${info.port}. A live Gemini model will probe it. This mode has no demo fallback.`,
+        `Real device locked through the bridge — ${info.host}:${info.port}. ${realDriverModelId} (${realDriverProviderLabel}) will probe it live. This mode has no demo fallback.`,
       );
       return genesis.targetHash;
     } catch (e) {
@@ -627,7 +638,7 @@ export function useMission() {
       notify(`Real-device lock failed: ${msg} No fallback to a generated target was used.`);
       return undefined;
     }
-  }, [buildRealSettings, budget, notify, abortLiveRun]);
+  }, [buildRealSettings, budget, notify, abortLiveRun, realDriverModelId, realDriverProviderLabel]);
 
   const lockTarget = useCallback(async () => {
     if (targetMode === "real") return lockRealTarget();
@@ -635,7 +646,8 @@ export function useMission() {
   }, [targetMode, lockRealTarget, lockGeneratedTarget]);
 
   // Real-device run: when the Run screen opens with a locked real target, the
-  // live Gemini model — and only the model — probes the device via the bridge.
+  // selected live model (Gemini, or an open model via Token Factory) — and only
+  // the model — probes the device via the bridge.
   useEffect(() => {
     if (phase !== 2 || targetMode !== "real" || !locked) return;
     const session = realRef.current;
@@ -651,13 +663,15 @@ export function useMission() {
     setRealActive(true);
     setRealError(null);
     notify(
-      `REAL DEVICE run — ${realModelId} is probing ${session.settings.host}:${session.settings.port} itself, live through your local bridge. Every probe is the model's own.`,
+      `REAL DEVICE run — ${realDriverModelId} (${realDriverProviderLabel}) is probing ${session.settings.host}:${session.settings.port} itself, live through your local bridge. Every probe is the model's own.`,
     );
     runRealDeviceDiscovery({
       bridge: session.bridge,
       settings: session.settings,
       apiKey: apiKey.trim(),
-      modelId: realModelId,
+      modelId: realDriverModelId,
+      provider: realDriverKind,
+      chatFn: realDriverKind === "token-factory" ? callTokenFactoryChat : undefined,
       budget,
       initialChain: session.chain,
       signal: ac.signal,
@@ -713,7 +727,7 @@ export function useMission() {
         setDiscoveryDone(true);
         setRealActive(false);
         notify(
-          `${realModelId} committed ${
+          `${realDriverModelId} committed ${
             Object.keys(outcome.driverResult.committedFrames).length
           }/${session.settings.tasks.length} task frames after ${outcome.driverResult.probesUsed} probes. Ready for freeze + referee.`,
         );
@@ -751,7 +765,19 @@ export function useMission() {
         setRealError(msg);
         notify(`Real-device run stopped: ${msg}`);
       });
-  }, [phase, targetMode, locked, budget, apiKey, realModelId, probes.length, notify, setPaused]);
+  }, [
+    phase,
+    targetMode,
+    locked,
+    budget,
+    apiKey,
+    realDriverModelId,
+    realDriverKind,
+    realDriverProviderLabel,
+    probes.length,
+    notify,
+    setPaused,
+  ]);
 
   const runVerify = useCallback(async () => {
     setVerifying(true);
@@ -1028,6 +1054,10 @@ export function useMission() {
     realActive,
     realError,
     realModelId,
+    realDriverKind,
+    realDriverModelId,
+    realDriverProviderLabel,
+    realArmed,
     refereeResults,
     refereeScorecard,
   };

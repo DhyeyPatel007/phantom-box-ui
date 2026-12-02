@@ -134,7 +134,7 @@ function RealFreeze({ m }: { m: Mission }) {
                     {!m.discoveryDone && (
                       <p className="muted">
                         Discovery hasn’t finished — {m.probes.length} probes logged so far. Freeze
-                        unlocks when {m.realModelId} commits its task frames or the run ends;
+                        unlocks when {m.realDriverModelId} commits its task frames or the run ends;
                         freezing earlier would commit frames the model never committed.
                       </p>
                     )}

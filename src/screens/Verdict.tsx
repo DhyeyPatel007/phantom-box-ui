@@ -172,8 +172,10 @@ function RealVerdict({ m }: { m: Mission }) {
                   "phantom-evidence.json",
                   JSON.stringify(
                     {
-                      mode: "real-device",
-                      model: m.realModelId,
+                      mode: "live-model",
+                      provider: m.realDriverKind,
+                      model: m.realDriverModelId,
+                      targetMode: "real-device",
                       target: m.targetHash,
                       device: `${sc.targetHost}:${sc.targetPort}`,
                       hashes: m.hashes,

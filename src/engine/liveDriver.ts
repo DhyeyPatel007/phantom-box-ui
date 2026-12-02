@@ -293,6 +293,12 @@ export interface LiveDriverOptions {
   waitIfPaused?: () => Promise<void>;
   signal?: AbortSignal;
   chatFn?: GeminiChatFn;
+  /**
+   * Human name of the provider whose API key this run requires (used only in
+   * the missing-key stop message). Defaults to 'Google Gemini'; the Token
+   * Factory connector path passes 'Token Factory'.
+   */
+  keyProviderName?: string;
   callbacks?: LiveDriverCallbacks;
 }
 
@@ -1085,7 +1091,7 @@ export class LiveProtocolDriver {
     if (!apiKey.trim()) {
       throw new LiveDriverError(
         'MISSING_KEY',
-        'A valid Google Gemini API key is required for Real-Device mode. No demo fallback is allowed.'
+        `A valid ${this.options.keyProviderName ?? 'Google Gemini'} API key is required for Real-Device mode. No demo fallback is allowed.`
       );
     }
 

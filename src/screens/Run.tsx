@@ -506,7 +506,8 @@ export function Run({ m }: { m: Mission }) {
           </p>
         ) : (
           <p className="trust-line">
-            <Icon name="bolt" size={13} /> REAL DEVICE — {m.realModelId} is probing{" "}
+            <Icon name="bolt" size={13} /> REAL DEVICE — {m.realDriverModelId} (
+            {m.realDriverProviderLabel}) is probing{" "}
             {m.deviceHost}:{m.devicePort} itself, live through your local bridge ({m.bridgeUrl}).
             Evidence entries carry EV-XXXX IDs.
           </p>

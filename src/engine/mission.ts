@@ -5,7 +5,8 @@
  *  - GENERATED: Deterministic seeded in-page black-box protocol (existing 3-agent
  *    Supervisor/Prober/Analyst flow + 10,000-session post-commit evaluator).
  *    Demo mode behavior is preserved 100% identically.
- *  - REAL_DEVICE: Live Gemini model probing a real TCP protocol device through
+ *  - REAL_DEVICE: Live model (Google Gemini, or an open model via the Token
+ *    Factory connector) probing a real TCP protocol device through
  *    the local WebSocket-to-TCP bridge (bridge/bridge.mjs), applying REA 2.0:
  *      1. Evidence Discipline: stable EV-XXXX IDs on every chain entry, cited
  *         hypothesis audits, and explicit UNKNOWN status for unverified claims.
@@ -16,7 +17,8 @@
  *         diff indices and Expected vs. Observed sealed in SHA-256.
  *
  * Honesty guarantees:
- *  - REAL_DEVICE mode requires a real Gemini API key and NEVER falls back to the
+ *  - REAL_DEVICE mode requires a real live-model API key (Gemini or Token
+ *    Factory, per the selected provider) and NEVER falls back to the
  *    demo engine.
  *  - Model prompt is strictly protocol-blind (neutral task_1..task_N keys).
  *  - Every Referee check executes on a FRESH TCP connection; uncommitted = FAIL.
@@ -187,6 +189,12 @@ export interface RealDiscoveryParams {
   settings: RealTargetSettings;
   apiKey: string;
   modelId: string;
+  /**
+   * Which live provider drives the run. 'gemini' (default) uses the built-in
+   * Gemini chat connector; 'token-factory' expects a Token Factory chatFn
+   * (callTokenFactoryChat) and names Token Factory in the missing-key stop.
+   */
+  provider?: 'gemini' | 'token-factory';
   budget: number;
   minProbes?: number;
   initialChain?: EvidenceEntry[];
@@ -242,7 +250,9 @@ export async function runRealDeviceDiscovery(
   if (!apiKey.trim()) {
     throw new LiveDriverError(
       'MISSING_KEY',
-      'Real-Device mode requires a live Google Gemini API key. Demo fallback is disabled.'
+      params.provider === 'token-factory'
+        ? 'Real-Device mode requires a live Token Factory API key. Demo fallback is disabled.'
+        : 'Real-Device mode requires a live Google Gemini API key. Demo fallback is disabled.'
     );
   }
 
@@ -296,6 +306,7 @@ export async function runRealDeviceDiscovery(
     signal,
     waitIfPaused,
     chatFn,
+    keyProviderName: params.provider === 'token-factory' ? 'Token Factory' : 'Google Gemini',
     callbacks: {
       onTurnStart: (info) => callbacks?.onTurnStart?.(info),
       onModelReply: (info) => {

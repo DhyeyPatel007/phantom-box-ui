@@ -75,12 +75,22 @@ export default function App() {
             type="button"
             className="model-chip"
             onClick={() => setDock(dock ? null : provider.key)}
-            aria-label={`Model: ${m.liveArmed && m.liveRealId ? m.liveRealId : m.model}. Change model`}
+            aria-label={`Model: ${
+              m.targetMode === "real" && m.realArmed
+                ? m.realDriverModelId
+                : m.liveArmed && m.liveRealId
+                  ? m.liveRealId
+                  : m.model
+            }. Change model`}
           >
             <img alt="" src={provider.row} width={16} height={16} />
             <span className="model-chip-text">
-              {m.liveArmed && m.liveRealId ? m.liveRealId : m.model}
-              {m.liveArmed ? " · LIVE" : ""}
+              {m.targetMode === "real" && m.realArmed
+                ? m.realDriverModelId
+                : m.liveArmed && m.liveRealId
+                  ? m.liveRealId
+                  : m.model}
+              {m.liveArmed || (m.targetMode === "real" && m.realArmed) ? " · LIVE" : ""}
             </span>
             <i className="online" aria-hidden="true" />
           </button>
@@ -90,7 +100,9 @@ export default function App() {
           <span className="replay-pill hide-sm">
             <i />{" "}
             {m.targetMode === "real"
-              ? "REAL DEVICE · BRIDGE"
+              ? m.realArmed
+                ? "REAL DEVICE · LIVE"
+                : "REAL DEVICE · BRIDGE"
               : m.liveActive
                 ? `LIVE · ${m.liveRealId}`
                 : m.liveArmed

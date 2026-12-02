@@ -469,8 +469,9 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
             word and probed live by the built-in three-agent engine.{" "}
             {m.liveArmed ? (
               <strong>
-                Live model armed: {m.liveRealId} will drive the run itself — the built-in engine
-                will not touch it.
+                Live model armed: {m.liveRealId} will drive the{" "}
+                {m.targetMode === "real" ? "real-device run itself through the bridge" : "run itself"}{" "}
+                — the built-in engine will not touch it.
               </strong>
             ) : (
               <strong>
@@ -493,9 +494,13 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
                   <strong>{m.liveArmed && m.liveRealId ? m.liveRealId : m.model}</strong>
                   <small>
                     {m.liveArmed
-                      ? `Open · Token Factory · LIVE — this model drives the run${
-                          m.validated ? " · key checked live" : ""
-                        }`
+                      ? m.targetMode === "real"
+                        ? `Open · Token Factory · REAL DEVICE · LIVE — this model drives the real-device run${
+                            m.validated ? " · key checked live" : ""
+                          }`
+                        : `Open · Token Factory · LIVE — this model drives the run${
+                            m.validated ? " · key checked live" : ""
+                          }`
                       : `${provider.label} · 1M ctx · ${
                           m.validated ? "Ready · local check" : "not validated"
                         }`}
@@ -565,8 +570,8 @@ export function Connect({ m, openDock }: { m: Mission; openDock: () => void }) {
             <p className="privacy">
               {m.liveArmed ? (
                 <>
-                  ● LIVE ARMED — <strong>{m.liveRealId}</strong> will drive the discovery run
-                  itself.
+                  ● LIVE ARMED — <strong>{m.liveRealId}</strong> will drive the{" "}
+                  {m.targetMode === "real" ? "real-device" : "discovery"} run itself.
                 </>
               ) : (
                 <>

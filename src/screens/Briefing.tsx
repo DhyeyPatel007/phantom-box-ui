@@ -108,7 +108,7 @@ export function Briefing({ m }: { m: Mission }) {
               </span>
               <span className="field-hint">
                 {real
-                  ? "A live Gemini model probes a real TCP device through the local bridge. No demo fallback exists in this mode."
+                  ? `A live model (${m.realDriverModelId} · ${m.realDriverProviderLabel}) probes a real TCP device through the local bridge. No demo fallback exists in this mode.`
                   : "A fresh protocol is generated in this tab from the seed word and probed by the crew."}
               </span>
             </div>
@@ -176,8 +176,10 @@ export function Briefing({ m }: { m: Mission }) {
                   <p className="privacy">
                     Start the bridge first: <code>node bridge/bridge.mjs</code> — then the demo
                     device: <code>python3 bridge/modbus_server.py</code>. Real Device mode is
-                    driven live by <strong>{m.realModelId}</strong> (Google Gemini) — paste a
-                    Gemini API key on Connect (Step 01). No key → the run stops with an error.
+                    driven live by <strong>{m.realDriverModelId}</strong> (
+                    {m.realDriverProviderLabel}) — paste a{" "}
+                    {m.realDriverKind === "token-factory" ? "Token Factory" : "Gemini"} API key on
+                    Connect (Step 01). No key → the run stops with an error.
                   </p>
                 </div>
                 <div className="field">
@@ -340,7 +342,8 @@ export function Briefing({ m }: { m: Mission }) {
             <p className="privacy">
               {real ? (
                 <>
-                  ● REAL DEVICE — <strong>{m.realModelId}</strong> will probe the real device
+                  ● REAL DEVICE — <strong>{m.realDriverModelId}</strong> (
+                  {m.realDriverProviderLabel}) will probe the real device
                   itself through your local bridge ({m.bridgeUrl}). Evidence carries EV-XXXX
                   IDs; the referee re-checks every task on a fresh connection. If the bridge is
                   unreachable the lock fails — nothing falls back to a generated target.
