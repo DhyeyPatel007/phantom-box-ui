@@ -17,6 +17,8 @@ SUITE = [
     ("Memcached ASCII", "memcached_server.py", 11211, "sanity_memcached.py"),
     ("MQTT 3.1.1", "mqtt_broker.py", 11883, "sanity_mqtt.py"),
     ("SMTP", "smtp_server.py", 12525, "sanity_smtp.py"),
+    ("Ride pricing (PRICEWIRE)", "pricing_server.py", 19090, "sanity_pricing.py"),
+    ("Match-3 game (GEMWIRE)", "match3_server.py", 19091, "sanity_match3.py"),
 ]
 
 
