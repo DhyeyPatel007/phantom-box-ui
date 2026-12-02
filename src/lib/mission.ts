@@ -175,8 +175,38 @@ export function useMission() {
   }, [theme]);
   const [toast, setToast] = useState<{ text: string; n: number } | null>(null);
 
-  const [apiKey, setApiKey] = useState("");
-  const [validated, setValidated] = useState(false);
+  const [apiKey, setApiKey] = useState(() => {
+    try {
+      return localStorage.getItem("phantombox.tfKey") ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [validated, setValidated] = useState(() => {
+    try {
+      return (
+        localStorage.getItem("phantombox.tfKeyValidated") === "1" &&
+        !!localStorage.getItem("phantombox.tfKey")
+      );
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      if (apiKey) localStorage.setItem("phantombox.tfKey", apiKey);
+      else localStorage.removeItem("phantombox.tfKey");
+    } catch {
+      /* storage unavailable */
+    }
+  }, [apiKey]);
+  useEffect(() => {
+    try {
+      localStorage.setItem("phantombox.tfKeyValidated", validated ? "1" : "0");
+    } catch {
+      /* storage unavailable */
+    }
+  }, [validated]);
   const [seed, setSeed] = useState("paper-crane");
   const [budget, setBudget] = useState(60);
   const [baseline, setBaseline] = useState(true);
