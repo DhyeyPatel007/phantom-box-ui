@@ -29,12 +29,16 @@ import { createEmptyKnowledge, type DiscoveredKnowledge } from "../engine/replic
 
 export const OPEN_ENDPOINT = "https://api.tokenfactory.nebius.com/v1/chat/completions";
 
-/** Dock label (Open catalog) → real Token Factory model ID. */
+/** Dock label (Open catalog) → real Token Factory model ID.
+ * Primary: DeepSeek-V4-Pro. Backup: Kimi-K3.
+ * Nemotron-3-Ultra retires 21 Dec 2026 (Nebius) — kept only until then;
+ * Demo Day (18–19 Dec) is before the cutoff. */
 export const LIVE_MODEL_IDS: Record<string, string> = {
+  "deepseek-v3": "deepseek-ai/DeepSeek-V4-Pro-0813",
+  "kimi-k3": "moonshotai/Kimi-K3",
   "nemotron-ultra": "nvidia/Nemotron-3-Ultra-550b-a55b",
   "nemotron-super": "nvidia/nemotron-3-super-120b-a12b",
   "nemotron-nano": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B",
-  "deepseek-v3": "deepseek-ai/DeepSeek-V4-Pro-0813",
 };
 
 export function realModelIdFor(dockId: string): string | null {

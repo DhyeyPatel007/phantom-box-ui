@@ -102,10 +102,11 @@ const PROVIDERS: {
     iconLeft: 26,
     textLeft: 70,
     models: [
+      { id: "deepseek-v3", tag: "Primary", meta: "560 ms" },
+      { id: "kimi-k3", tag: "Backup", meta: "—" },
       { id: "nemotron-ultra", tag: "Frontier", meta: "1.6 s" },
       { id: "nemotron-super", tag: "Reasoning", meta: "840 ms" },
       { id: "nemotron-nano", tag: "Fast", meta: "210 ms" },
-      { id: "deepseek-v3", tag: "Stable", meta: "560 ms" },
     ],
   },
 ];
